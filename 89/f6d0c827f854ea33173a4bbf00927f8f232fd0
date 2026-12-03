@@ -1,0 +1,23 @@
+Cargo.lock
+  s_ce3bd8b44c9fed::t_e71f8493c2361b 2200
+Cargo.toml
+  s_ce3bd8b44c9fed::t_7a8001a60dcc31 3
+site/public/install.sh
+  s_ce3bd8b44c9fed::t_26f68fd6d97797 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89f6d0c827f854ea33173a4bbf00927f8f232fd0",
+  "prompts": {},
+  "sessions": {
+    "s_ce3bd8b44c9fed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2285a-527a-7a83-aae1-8c4573a7fa22",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Roshan Bhatia <rshnbhatia@gmail.com>"
+    }
+  }
+}

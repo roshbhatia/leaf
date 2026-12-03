@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_ce3bd8b44c9fed::t_a8ed6bfaeaee11 3-6
+Cargo.lock
+  s_ce3bd8b44c9fed::t_651d47cff7e3c2 2200
+Cargo.toml
+  s_ce3bd8b44c9fed::t_7e6a2c2d75a1e8 3
+src/upgrade.rs
+  s_ce3bd8b44c9fed::t_8ef565e6c800f9 439-446
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95786ef9ef72dd61bc73ae6589268138ffd3eb35",
+  "prompts": {},
+  "sessions": {
+    "s_ce3bd8b44c9fed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2285a-527a-7a83-aae1-8c4573a7fa22",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Roshan Bhatia <rshnbhatia@gmail.com>"
+    }
+  }
+}

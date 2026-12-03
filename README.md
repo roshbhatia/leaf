@@ -225,6 +225,10 @@ leaf review --branch
 
 Your agent hands you a plan or a diff, you leave notes on lines, blocks or files, and `S` sends one review back as its next message. Hooks are installed for Claude Code, Codex, Cursor, Grok Build, Antigravity and Pi; OpenCode uses the skills. When an agent opens a review it appears in a pane beside it (needs Rex, tmux or Herdr).
 
+### Terminal session delivery
+
+A terminal integration opening a reader can set `LEAF_AGENT_PANE` to the originating session’s pane address and `LEAF_AGENT_SENDER` to an absolute executable path. When the reader submits a selection question, Leaf invokes the executable with the address as its only argument and the full question on stdin. The sender checks that the original session is still active, submits the question, and prints the agent name on success. A nonzero exit reports the sender’s error to the reader and keeps the existing copy fallback. This takes precedence over automatic agent discovery.
+
 ## Rex
 
 ```sh

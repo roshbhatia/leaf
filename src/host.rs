@@ -203,7 +203,7 @@ fn run(program: &str, args: &[&str]) -> std::io::Result<std::process::Output> {
 }
 
 /// Runs `program`, feeding it `stdin`, and returns what it printed.
-fn output(program: &str, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
+pub(crate) fn output(program: &str, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
     let failed =
         |cause: String| format!("{program} {} failed: {cause}", args.first().unwrap_or(&""));
     let mut child = Command::new(program)

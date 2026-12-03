@@ -36,6 +36,8 @@ const AGENTS: &[&str] = &[
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentFailed {
+    #[error("Could not deliver the question to its originating agent: {0}")]
+    Sender(String),
     #[error(
         "leaf isn't running inside Rex, tmux or Herdr, so there's no agent pane to send to. The text was copied to the clipboard instead."
     )]
@@ -166,10 +168,32 @@ impl Agent {
     }
 }
 
+/// A terminal integration may own the session identity and delivery. Pass
+/// the text verbatim on stdin, without shell expansion or pane discovery.
+fn send_with(program: &Path, pane: &str, text: &str) -> Result<Agent, AgentFailed> {
+    if !program.is_absolute() || pane.is_empty() {
+        return Err(AgentFailed::Sender(
+            "expected an absolute sender path and an origin pane".into(),
+        ));
+    }
+    let program = program
+        .to_str()
+        .ok_or_else(|| AgentFailed::Sender("invalid executable path".into()))?;
+    let name = crate::host::output(program, &[pane], Some(text)).map_err(AgentFailed::Sender)?;
+    Ok(Agent {
+        pane: pane.into(),
+        command: name.trim().into(),
+    })
+}
+
 /// Sends `text` to the agent: a bracketed paste, then Enter outside it. In
 /// Rex the agent is found as before; in tmux or Herdr, `LEAF_AGENT_PANE`
 /// names it, or else the first other pane with an agent in it.
 pub fn deliver(text: &str) -> Result<Agent, AgentFailed> {
+    if let Some(sender) = std::env::var_os("LEAF_AGENT_SENDER") {
+        let pane = std::env::var("LEAF_AGENT_PANE").unwrap_or_default();
+        return send_with(Path::new(&sender), &pane, text);
+    }
     let host = match crate::host::Host::detect() {
         None | Some(crate::host::Host::Rex) => return deliver_rex(text),
         Some(host) => host,
@@ -1021,6 +1045,25 @@ pub fn block_open(block: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sender_receives_the_pane_and_literal_stdin() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/origin-sender.sh");
+        let found = send_with(
+            &fixture,
+            "pane:example:7",
+            "one
+$(literal)
+three",
+        )
+        .unwrap();
+        assert_eq!(found.command, "codex");
+        assert_eq!(found.pane, "pane:example:7");
+        let err = send_with(&fixture, "pane:example:9", "other").unwrap_err();
+        assert!(err.to_string().contains("wrong origin"));
+        assert!(send_with(Path::new("relative"), "pane:example:7", "x").is_err());
+        assert!(send_with(&fixture, "", "x").is_err());
+    }
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let pairs: Vec<(String, String)> = pairs

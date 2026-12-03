@@ -436,10 +436,14 @@ mod tests {
         for bad in ["", "1.2", "1.2.3.4", "1.2.x", "1.2.3-rc.1", "v", "1..2"] {
             assert_eq!(v(bad), None, "{bad:?}");
         }
-        assert_eq!(
-            Version::current().map(|v| v.to_string()).as_deref(),
-            Some(env!("CARGO_PKG_VERSION"))
-        );
+        if env!("CARGO_PKG_VERSION_PRE").is_empty() {
+            assert_eq!(
+                Version::current().map(|v| v.to_string()).as_deref(),
+                Some(env!("CARGO_PKG_VERSION"))
+            );
+        } else {
+            assert_eq!(Version::current(), None);
+        }
     }
 
     #[test]

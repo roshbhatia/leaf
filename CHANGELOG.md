@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.2-sysinit.3
+
+- A terminal can set `LEAF_AGENT_SENDER` and `LEAF_AGENT_PANE` to route a selection question back to its originating session.
+
 ## 0.20.2
 
 - `leaf browser` draws the page in the pane again with the Homebrew and release builds, where the pane stayed blank and ignored the mouse and keys. The page loaded, but no frame reached the terminal. `leaf browser --overlay` wasn't affected (#119).

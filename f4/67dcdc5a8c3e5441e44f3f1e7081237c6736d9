@@ -1,0 +1,25 @@
+README.md
+  s_ce3bd8b44c9fed::t_1a1738ecbb7e56 228-231
+src/agent.rs
+  s_ce3bd8b44c9fed::t_a2f54fb9bd1de6 39-40,171-188,193-196,1049-1067
+src/host.rs
+  s_ce3bd8b44c9fed::t_d0e84e6fec8027 206
+tests/fixtures/origin-sender.sh
+  s_ce3bd8b44c9fed::t_11dd8392fe9c9d 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f467dcdc5a8c3e5441e44f3f1e7081237c6736d9",
+  "prompts": {},
+  "sessions": {
+    "s_ce3bd8b44c9fed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2285a-527a-7a83-aae1-8c4573a7fa22",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Roshan Bhatia <rshnbhatia@gmail.com>"
+    }
+  }
+}

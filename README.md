@@ -26,7 +26,7 @@ Homebrew:
 brew install deepanshumishraa/tap/leaf
 ```
 
-From source (Linux also needs `build-essential pkg-config libclang-dev libasound2-dev libfontconfig1`; macOS needs `xcode-select --install` for the browser and the simulator pane, and Xcode's iOS Simulator SDK for the iPhone Duo's hinge):
+From source (Linux also needs `build-essential cmake pkg-config libclang-dev libasound2-dev libfontconfig1 zlib1g-dev`. On macOS, install CMake and the Xcode Command Line Tools. The iPhone Duo's hinge also needs Xcode's iOS Simulator SDK):
 
 ```sh
 cargo install leaf-reader
@@ -35,6 +35,8 @@ cargo install leaf-reader
 `leaf upgrade` updates in place (Homebrew installs are left to `brew upgrade`). Shell completions are in `completions/` (fish: `leaf.fish`, zsh: `_leaf`, nushell: `leaf.nu`, PowerShell: `leaf.ps1`).
 
 ## Reading
+
+See the [terminal document reader guide](https://leaf.dipxsy.app/terminal-document-reader) for a walkthrough of opening PDFs, Markdown and arXiv papers.
 
 ```sh
 leaf open paper.pdf
@@ -50,6 +52,7 @@ Supports PDF, EPUB, Markdown (GitHub extensions, wikilinks, Mermaid, LaTeX math)
 Leaf renders TeX math offline in Markdown. Use `$…$`, `\(…\)`, or GitHub's `` $`…`$ `` for inline math. Use `$$…$$`, `\[…\]`, or a `math`, `latex`, `tex`, or `katex` fence for a display equation. Try `leaf open examples/math.md`.
 
 - `←/→` page, `j/k` scroll, `g/G` first/last, `f` find, `?` all keys, `q` quit
+- `m` marks a page or paragraph, and `'` lists bookmarks
 - Drag to select and copy; `y` highlights, `d` draws, `@` asks your agent about the selection
 - `a` reads aloud with Microsoft Edge's online voices; `s` picks a voice
 - `<`/`>` narrow or widen the column, `i` toggles painted images
@@ -58,7 +61,7 @@ Spreadsheets and CSV files open in a grid of cells, with column letters, row num
 
 CSV and TSV files can be edited. `e` (or `f2`) edits the cell and `enter` keeps it, `x` empties the selected cells, `o`/`O` add a row below or above, `D` deletes the selected rows, `I` adds a column and `X` deletes the selected columns. `u` undoes and `U` redoes. Nothing is written until `ctrl+s` saves, which keeps the file's delimiter, line endings and quoting; quitting with unsaved edits asks first. Excel and OpenDocument files are only read.
 
-Images use the Kitty, iTerm2 or Sixel protocol, falling back to half blocks. Reading place, highlights and drawings are saved in `~/.local/share/leaf/leaf.db`. Local files reload when they change.
+Images use the Kitty, iTerm2 or Sixel protocol, falling back to half blocks. Reading place, bookmarks, highlights and drawings are saved in `~/.local/share/leaf/leaf.db`. Local files reload when they change.
 
 ### Audio
 
@@ -129,8 +132,17 @@ Optional, at `$XDG_CONFIG_HOME/leaf/config.toml` (default `~/.config/leaf/config
 ```toml
 [reader]
 max_width = 100   # reading column width, default 76
+max_image_rows = 60   # tallest an inline figure or equation gets, in rows, default 28
 colorful_markdown = true   # terminal palette colors for heading levels and links, default false
 hide_link_urls = true   # hide URLs printed after clickable link labels, default false
+
+[translate]   # `w` shows the page translated, both languages, or the original. Off until this table is set and `w` is pressed; the first press says where the text goes before sending anything
+to = "zh-TW"   # the language, as a code or in words. Shared: a command takes it as {to}
+command = ["trans", "-b", ":{to}"]   # engine = "cmd", the default: markdown on stdin, translation on stdout
+# engine = "openai-compatible"   # or a chat completions API instead of a command:
+# model = "gpt-4o-mini"
+# url = "https://api.openai.com/v1"   # the default; `/chat/completions` is added. Ollama: "http://localhost:11434/v1"
+# key_env = "OPENAI_API_KEY"   # the name of the environment variable holding the key, never the key; leave it out for a server that needs none
 
 [diff]
 layout = "inline"   # "split" or "inline"; left out, a diff opens in the layout last used
@@ -157,11 +169,19 @@ reload = "R"        # rebind the default reload key, r
 
 [keys.board]
 tool_box = "R"
+
+# Another keyboard layout: the characters it types, and the Latin keys in the same places.
+[keys.layout]
+"йцукенгшщзхъ" = "qwertyuiop[]"
+"фывапролджэ" = "asdfghjkl;'"
+"ячсмитьбю" = "zxcvbnm,."
 ```
 
-Every view has its own key table: `reader`, `ink`, `bookmarks`, `outline`, `diff`, `diff_comments`, `diff_overview`, `confirm_post`, `verdict`, `plan`, `plan_notes`, `plan_quit`, `board`, `browser`, `pr_list`, `pr` and `sheet`. `leaf config keys` prints them all with every action, its default keys and what it does, ready to copy. Text you type, such as comments, find and filters, keeps its own keys.
+`leaf config keys` prints each view's configurable actions and default keys, ready to copy. Text fields keep the characters you type unless you bind them directly to a shortcut.
 
 Keys are written as `q`, `G`, `ctrl+d`, `alt+enter`, `shift+tab`, `space`, `enter`, `esc`, `tab`, `up`, `pagedown`, `home`, `f1` and so on. A key an action didn't have before is taken from any other action that had it, so each key does one thing; restating an action's defaults changes nothing. A reader color can't share a key with a `[keys.ink]` action, since ink keys come first while a stroke is picked. `?` lists the keys as you set them.
+
+`[keys.layout]` makes the keys work while another keyboard layout is on. Each row gives the characters that layout types, then the Latin keys in the same places, in any number of rows. A typed character that no action is bound to then acts as its Latin key, in every view with a key table: with the rows above, `о` scrolls down as `j` does. A letter's capital acts as the shifted key of a US keyboard, so `Й` is `Q` and `Ж` is `:`; a row can place a capital elsewhere. Text you type, such as comments and find, stays as typed.
 
 `leaf config check` reads the file as leaf would. A file that doesn't read stops the reader, `leaf diff`, `leaf review`, `leaf plan`, `leaf board` and `leaf pr` with a message naming the line. If it breaks while `leaf pr` is open, opening the Code tab shows the error instead and `leaf pr` stays as it was. A misspelled action lists the actions its table has, and a misspelled key says how to write one. `leaf config path` prints where the file is.
 
@@ -215,7 +235,34 @@ leaf board [file.excalidraw]
 
 An Excalidraw-compatible board in the terminal. `@` asks your agent, which draws by editing the file; its changes appear live. `E` exports SVG and PNG. In Rex, **Leaf: Open Whiteboard** in the command palette starts one in the pane's folder.
 
+If the file changes on disk while you edit, leaf keeps that file and switches to a separate `.excalidraw` draft beside it. The footer names the draft, and leaf prints its path when you quit. If the draft can't be written, make the board's folder writable and press `q` to retry and quit.
+
+## Choose an agent for questions
+
+Run `leaf agents` or **Leaf: Choose Agent…** in Rex. **Any agent pane**
+finds an open agent automatically, including Antigravity (`agy`).
+
+Add other CLIs by executable name in `~/.config/leaf/config.toml`. For example,
+add this if `fx` on your machine is the coding agent.
+
+```toml
+[[agents]]
+name = "fx"
+start = ["fx", "{prompt}"]
+```
+
+Leaf detects configured agents in open Rex, tmux and Herdr panes. The picker
+looks up the executable in `start` when configured and uses `name` for entries
+without `start`. In Rex, if a selected agent has no open pane, Leaf can run
+its `start` command in a new split. The first item is the
+executable. Leaf replaces `{prompt}` in the remaining arguments with the
+question and its context, keeping each argument intact. Leave out `start`
+to send only to an open pane for a custom agent. A built-in such as `agy`
+keeps its launch command unless you supply a new `start` command.
+
 ## Margin: review your agent's plans and changes
+
+The [coding agent review guide](https://leaf.dipxsy.app/review-coding-agent-plans) walks through setting up plan hooks, sending a verdict and reviewing the resulting Git diff.
 
 ```sh
 leaf agent setup           # install skills and plan hooks for agents found here
@@ -260,7 +307,20 @@ To point at UI, press `alt+p` (or the pointer button in the bar), click elements
 
 A blank browser pane? Run it with a log and attach the file to an issue: `LEAF_BROWSER_LOG=/tmp/leaf-browser.log leaf browser https://example.com`. The log records what leaf found out about the terminal, the size it asked for, how the page was captured, and which frames were sent and drawn. Runs are appended to the same file.
 
-**Open Simulator…** (or `leaf sim open <udid>`) opens an iPhone Duo, iPhone 18 Pro Max or iPhone 17 Pro Max simulator on a 3D iPhone in a pane, macOS 13+ with Xcode. Other iPhones stay out of the list. The 3D phones (about 13 MB) aren't part of leaf: run `leaf sim install` (or **Install Simulator…** in the palette) once, which lists them, asks, downloads them and turns the simulator on. The iPhone Duo runs its own iOS and folds and opens with `cmd+f`. Your agent drives it, or any booted iPhone simulator, without screenshots: `leaf sim snapshot` lists the screen's elements from iOS accessibility, each with a ref, and `leaf sim tap @e3`, `fill`, `scroll`, `wait` and `launch` act on them (see `leaf sim help` and the `leaf-sim` skill).
+**Open Simulator…** in Rex asks for iOS or Android, then opens one of that platform's installed simulators on a 3D phone in a pane on macOS 13 or later. A sole device opens directly. If several are installed, choose one from the picker, which lists running devices first. A failed launch leaves its error in the pane. Scroll, pinch, or press `cmd+=` and `cmd+-` to zoom the phone. Hold Option while scrolling to rotate it. Run `leaf sim install` or pick **Install Simulator…** in Rex, then choose **iPhone (iOS)** or **Android** to download that platform's models and enable the pane. For scripts, use `leaf sim install --platform ios --yes` or `leaf sim install --platform android --yes`.
+
+- **iOS** uses Xcode and lists the iPhone Duo, iPhone 18 Pro Max and iPhone 17 Pro Max. Press `cmd+f` to fold or open the Duo.
+- **Android** uses Android Emulator and SDK Platform-Tools. Install both in Android Studio's SDK Manager and create a phone in Device Manager. Set `ANDROID_HOME` if your SDK is outside `~/Library/Android/sdk` and its tools are outside your PATH. Leaf draws the emulator on a Galaxy S26 Ultra. Leaf streams the display from the emulator's local gRPC service, which it turns on with a token when it starts the emulator. Leaf uses ADB screen capture at a few frames a second if gRPC is unavailable or Android can't hide its own rounded corners from the stream. ADB handles input on both.
+
+Run `leaf sim list` to find a device ID, then `leaf sim open <id>` in a Rex pane. Android IDs start with `android-`. Leaf starts an Android emulator without a separate window. Closing the pane stops the emulator, including one that was already running.
+
+Agents use `leaf sim snapshot` to read accessibility elements and `leaf sim tap @e3`, `fill`, `scroll`, `wait` and `launch` to drive either platform. The same commands also work on a booted device outside Rex. See `leaf sim help` and the `leaf-sim` skill.
+
+### 3D models
+
+Run `leaf open model.glb` in a Kitty graphics terminal such as Ghostty or kitty outside tmux. It works on Linux and macOS 13 or later. On macOS, the same command also works in a local Rex pane, and Rex lists models under **Leaf: Open Document…**. Drag or use the arrow keys to orbit, shift-drag to pan, and scroll or press `+` / `-` to zoom. Press `0` to fit the model, `w` to toggle wireframe, and `esc` to return to the shell.
+
+The bundled Assimp importer reads GLB, glTF, FBX, OBJ, STL, PLY, 3MF, and [other formats](https://github.com/assimp/assimp/blob/v6.0.6/doc/Fileformats.md). Linux draws static triangle meshes with material colors and base-color textures in software. On macOS, Leaf also uses the system importers for formats such as USDZ, Alembic, and SceneKit files. Keep textures and other sidecar files with the model. Use `leaf open --model FILE` for ambiguous or extensionless files.
 
 ### With Amber
 

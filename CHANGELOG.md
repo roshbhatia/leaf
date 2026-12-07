@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+## 0.20.5-sysinit.1
+
+- Selection questions can be sent back to their originating WezTerm pane.
+
+## 0.20.5
+
+- **Leaf: Open Simulator…** in Rex asks for iOS or Android first, then lists that platform's devices. It replaces **Leaf: Open Android Simulator**.
+
+## 0.20.4
+
+- **Leaf: Open Android Simulator** lets you choose which emulator to open when several are installed. Failed simulator launches leave the error visible in the pane until you dismiss it.
+- The Android display fills the Galaxy model’s rounded corners without drawing a second set of corners inside the glass.
+- Scroll or pinch to zoom the simulator phone. Use `cmd+=` and `cmd+-` to zoom with the keyboard, or Option-scroll to rotate the phone.
+- Press `m` to mark a paragraph in Markdown and web articles. Press `'` to return to a bookmark, even after reopening the document at a different terminal width (#140).
+- When another writer changes a whiteboard during your edit, leaf keeps the original file and saves your work in a separate `.excalidraw` draft (#139).
+- `leaf pr` shows all GitHub line comments in Comments and Timeline, not just the first 100. If a refresh fails, the pull request still opens and says whether it shows saved line comments or could not load them (#138).
+- Keys work while another keyboard layout is on. `[keys.layout]` in `config.toml` lists the characters the layout types and the Latin keys in the same places, such as `"йцукен" = "qwerty"`. A typed character that no action is bound to then acts as its Latin key in every view with a key table, and a letter's capital as the shifted key (#136).
+- `w` in the reader shows the page translated, then both languages block by block, then the original. Translation is off until you press `w`. The first time for each configured destination, leaf shows the command or API origin and waits for another `w` before sending page text. Set up `[translate]` in `config.toml` first. `to` is the language, such as `"zh-TW"`. With `engine = "cmd"`, the default, `command` runs a program that reads markdown on stdin and prints the translation, and `{to}` in its arguments stands for `to`, such as `["trans", "-b", ":{to}"]`. With `engine = "openai-compatible"`, leaf calls a chat completions API with `model`, `url` and `key_env`, the name of the environment variable that holds the key. The key is never written in `config.toml`. The page is cut into chunks of about 1200 characters, translated in the background with at most four commands running at once. Each chunk replaces its original as it arrives, and the footer counts them, such as `translating 3/7…`. The block at the top of the screen stays where it is when a chunk above it arrives, and when `w` switches the view. Going back to the original drops the chunks still waiting. If a chunk fails, leaf shows the original and the reason in the footer, keeps the chunks that came back, and tries the failed one again on the next `w`. Highlights and ink stay with the original, so they are hidden while a translation shows, and the reading place is not saved from a translated page. Reading aloud reads the translation once it has all come in. An office document drawn as designed switches to its text first. Press Esc to return to the original when no selection, search, or narration is active (#141).
+- A `#` title with characters the big heading letters don't have, such as Chinese, shows as bold text instead of blank space.
+- Add custom agent CLIs with `[[agents]]` in `config.toml`. Leaf lists installed agents in the picker and finds their open panes in Rex, tmux and Herdr. In Rex, an optional `start` command can launch the selected agent with the first question (#135).
+- `leaf agents` and **Leaf: Choose Agent…** list the Antigravity CLI (`agy`) when installed. Panes running `agy` or `antigravity` count as agent panes, and in Rex when `agy` is selected with none open, leaf starts `agy --prompt-interactive <prompt>` in a new pane beside (#135).
+- The leaf website has searchable guides for reading documents and reviewing coding-agent plans in the terminal. The homepage serves HTML to search crawlers and still works with the existing `curl` install command (#134).
+- The Nix package on Apple silicon includes `leaf browser`, the simulator pane, the 3D model viewer and audio captions. The iPhone Duo's hinge still needs a build with Xcode (#133).
+
+## 0.20.3
+
+- Inline figures and equations can be taller than 28 rows. Set `[reader] max_image_rows` to the tallest they may get, in rows. The default stays 28 (#130).
+- Open 3D models such as GLB, FBX, OBJ, STL and USDZ with `leaf open FILE` in Ghostty and other Kitty graphics terminals on Linux and macOS, or in Rex on macOS. Drag to orbit, shift-drag to pan, scroll to zoom, and press `0` to fit or `w` to show wireframe (#128).
+- Right-clicking a page in `leaf browser` opens a working menu inside the terminal pane, without a second macOS menu blocking clicks (#127).
+- Editing and saving a CSV or TSV file keeps empty columns at the right edge (#125).
+- Open Android phone emulators on a 3D Galaxy S26 Ultra in a Rex pane. `leaf sim install` offers iPhone and Android model downloads, and the same accessibility commands drive both platforms. Android panes stream live frames over the emulator’s local gRPC service, and closing the pane stops the emulator. **Leaf: Open Android Simulator** in Rex opens it without a picker (#126).
+
+<!-- TODO(license): Add attribution for the Galaxy S26 Ultra model. -->
+
 ## 0.20.2-sysinit.3
 
 - A terminal can set `LEAF_AGENT_SENDER` and `LEAF_AGENT_PANE` to route a selection question back to its originating session.

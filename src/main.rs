@@ -53,6 +53,11 @@ mod markdown;
 mod math;
 mod memory;
 mod mermaid;
+mod model;
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+mod modelrender;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod modelview;
 mod mono;
 mod news;
 mod office;
@@ -92,6 +97,10 @@ mod sheet;
 mod sheetkeys;
 mod sheetview;
 // Only macOS runs `leaf sim`; elsewhere these are compiled but unused.
+#[cfg(target_os = "macos")]
+mod androidgrpc;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod androidsim;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod simmodels;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -110,6 +119,7 @@ mod syntax;
 mod tempo;
 mod text;
 mod theme;
+mod translate;
 mod typeset;
 mod upgrade;
 mod usage;
@@ -132,8 +142,9 @@ use viewer::ViewerOptions;
 /// The usage text, with `leaf sim` only on macOS, where simulators run.
 macro_rules! usage {
     ($sim:expr) => {
-        concat!("Usage: leaf [open] [file.pdf | file.epub | file.md | file.html | office file | picture | audio | url]   (nothing named: pick one)
+        concat!("Usage: leaf [open] [file.pdf | file.epub | file.md | file.html | office file | picture | audio | 3D model | url]   (nothing named: pick one)
        leaf [open] --type <md | rst | html | txt | language> <file>   read a file in a format its name doesn't show
+       leaf open --model <file>   open a local file as a 3D model on macOS or Linux
        leaf diff [options] [path | revision | pull request or merge request url]
        leaf pr [number | owner/repo#number | url]   browse your queue or the current repository; a link opens a pull request or issue
        leaf play <file | link | words>   play an audio file, a song from YouTube, YouTube Music, SoundCloud, Bandcamp or a Spotify link, or the best match for the words
@@ -202,7 +213,7 @@ Rex: leaf rex install puts Leaf in the command palette: open (with a picker), re
 }
 #[cfg(target_os = "macos")]
 const USAGE: &str = usage!(
-    "       leaf sim [install | list | open <udid> | tap | swipe | type | screenshot | …]   an iOS Simulator on a 3D iPhone in Rex (leaf sim help)\n"
+    "       leaf sim [install | list | open <udid> | tap | swipe | type | screenshot | …]   iOS and Android simulators in Rex (leaf sim help)\n"
 );
 #[cfg(not(target_os = "macos"))]
 const USAGE: &str = usage!("");
@@ -297,12 +308,21 @@ fn resume(
     target: &str,
     page_count: Option<usize>,
     failure: &Rc<RefCell<Option<String>>>,
+    engine: Option<translate::Engine>,
 ) -> ViewerOptions {
+    let mut options = ViewerOptions {
+        translate: engine,
+        ..ViewerOptions::default()
+    };
+    let destination = options
+        .translate
+        .as_ref()
+        .map(translate::Engine::notice_key);
     let store = match Store::open(&progress::default_path()) {
         Ok(store) => Rc::new(RefCell::new(store)),
         Err(e) => {
             eprintln!("leaf: {e}");
-            return ViewerOptions::default();
+            return options;
         }
     };
     let record = {
@@ -321,7 +341,6 @@ fn resume(
             .unwrap_or_else(|_| target.to_owned())
     };
 
-    let mut options = ViewerOptions::default();
     options.source = Some(key.clone());
     match store.borrow().load_image_mode() {
         Ok(mode) => options.image_mode = mode.unwrap_or(options.image_mode),
@@ -334,6 +353,12 @@ fn resume(
     match store.borrow().load_speed() {
         Ok(speed) => options.speed = speed.unwrap_or(options.speed),
         Err(e) => record(Err(e)),
+    }
+    if let Some(destination) = &destination {
+        match store.borrow().load_translate_noted(destination) {
+            Ok(noted) => options.translate_noted = noted,
+            Err(e) => record(Err(e)),
+        }
     }
     match store.borrow().load_highlights(&key) {
         Ok(highlights) => options.highlights = highlights,
@@ -349,14 +374,16 @@ fn resume(
         }
         Err(e) => record(Err(e)),
     }
-    if let Some(count) = page_count {
-        // A bookmark past the end was made in a longer copy of the file; it points nowhere now.
-        match store.borrow().load_bookmarks(&key) {
-            Ok(bookmarks) => {
-                options.bookmarks = bookmarks.into_iter().filter(|b| b.page < count).collect()
-            }
-            Err(e) => record(Err(e)),
+    let paged = page_count.is_some();
+    match store.borrow().load_bookmarks(&key, paged) {
+        // A page past the end was marked in a longer copy of the file.
+        Ok(bookmarks) => {
+            options.bookmarks = bookmarks
+                .into_iter()
+                .filter(|b| page_count.is_none_or(|count| b.position < count))
+                .collect()
         }
+        Err(e) => record(Err(e)),
     }
     if page_count.is_some() {
         match store.borrow().load(&key) {
@@ -378,6 +405,11 @@ fn resume(
         let (store, record) = (store.clone(), record.clone());
         Box::new(move |voice| record(store.borrow().save_voice(voice)))
     };
+    if let Some(destination) = destination {
+        let (store, record) = (store.clone(), record.clone());
+        options.on_translate_noted =
+            Box::new(move || record(store.borrow().save_translate_noted(&destination)));
+    }
     options.on_speed = {
         let (store, record) = (store.clone(), record.clone());
         Box::new(move |speed| record(store.borrow().save_speed(speed)))
@@ -392,7 +424,7 @@ fn resume(
     };
     options.on_bookmarks = {
         let (store, record, key) = (store.clone(), record.clone(), key.clone());
-        Box::new(move |bookmarks| record(store.borrow_mut().save_bookmarks(&key, bookmarks)))
+        Box::new(move |bookmarks| record(store.borrow_mut().save_bookmarks(&key, paged, bookmarks)))
     };
     match page_count {
         Some(_) => {
@@ -512,26 +544,18 @@ fn board_command(path: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let board = match board::Board::load(path) {
+    let snapshot = match board::Board::open(path) {
         Ok(board) => board,
         Err(e) => {
             eprintln!("leaf: {e}");
             return ExitCode::FAILURE;
         }
     };
-    // The file exists from the start, so an agent can be pointed at it
-    // before anything is drawn.
-    if !path.exists()
-        && let Err(e) = board.save(path)
-    {
-        eprintln!("leaf: {e}");
-        return ExitCode::FAILURE;
-    }
-    match boardview::run(path.to_owned(), board, keys) {
+    match boardview::run(path.to_owned(), snapshot, keys) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!(
-                "leaf: the board closed after a terminal error ({e}). Every change before it was saved to {}.",
+                "leaf: the board closed after a terminal error ({e}). Open {} with `leaf board` to see what's on disk.",
                 path.display()
             );
             ExitCode::FAILURE
@@ -542,6 +566,13 @@ fn board_command(path: &Path) -> ExitCode {
 fn main() -> ExitCode {
     memory::without_large_cache();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if let [mode, path, terminal] = args.as_slice()
+        && mode == "--model-render-helper"
+        && terminal == "--terminal"
+    {
+        return modelrender::run(Path::new(path));
+    }
     // A leaf updated with `cargo install` brings its Rex plugin up to date. A
     // plugin that can't be refreshed keeps working as it was, so this is quiet.
     let installing = matches!(
@@ -577,6 +608,7 @@ fn main() -> ExitCode {
                 }
             },
             [flag, block] if flag == "--beside" => pick_and_open(Some(block)),
+            [flag, path] if flag == "--model" => open_model(Path::new(path)),
             [flag, path] if flag == "--list" => list_documents(path, false),
             [flag, path, recent] if flag == "--list" && recent == "--recent" => {
                 list_documents(path, true)
@@ -601,15 +633,7 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        "agents" => match rest {
-            [] => agents_command(),
-            [flag] if flag == "--list" => list_agents(),
-            [flag, name] if flag == "--set" => set_agent(name),
-            _ => {
-                eprintln!("{USAGE}");
-                ExitCode::from(2)
-            }
-        },
+        "agents" => agents_command(rest),
         "plan" => margin::plan_command(rest),
         "review" => margin::review_command(rest),
         "agent" => hook::agent_command(rest),
@@ -843,41 +867,62 @@ fn list_voices() -> ExitCode {
     print_json(&palette::voices(&voices, &current))
 }
 
-/// `leaf agents --list`: the installed agents for Rex's palette.
-fn list_agents() -> ExitCode {
-    let current = Store::open(&progress::default_path())
-        .ok()
-        .and_then(|store| store.load_agent().ok().flatten());
-    print_json(&palette::agents(&agent::installed(), current.as_deref()))
-}
-
-/// `leaf agents --set NAME`: questions go to NAME from now on; `any` clears it.
-fn set_agent(name: &str) -> ExitCode {
-    let installed = agent::installed();
-    let pick = if name == palette::ANY_AGENT {
-        None
-    } else {
-        match installed.iter().find(|a| a.name == name) {
-            Some(agent) => Some(agent.name),
-            None => {
-                let names: Vec<_> = installed.iter().map(|a| a.name).collect();
+fn agents_command(args: &[String]) -> ExitCode {
+    let installed = match agent::installed() {
+        Ok(installed) => installed,
+        Err(error) => {
+            eprintln!("leaf: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let pick = match args {
+        [] => match agentpick::pick(&installed, agent::default_agent().as_deref()) {
+            Ok(Some(agentpick::Pick::Any)) => None,
+            Ok(Some(agentpick::Pick::Agent(name))) => Some(name),
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("leaf: the terminal failed ({e}). The agent is unchanged.");
+                return ExitCode::FAILURE;
+            }
+        },
+        [flag] if flag == "--list" => {
+            return print_json(&palette::agents(
+                &installed,
+                agent::default_agent().as_deref(),
+            ));
+        }
+        [flag, name] if flag == "--set" => {
+            if name == palette::ANY_AGENT {
+                None
+            } else if let Some(agent) = installed
+                .iter()
+                .find(|agent| agent.name == agent::agent_id(name))
+            {
+                Some(agent.name.clone())
+            } else {
+                let names: Vec<_> = installed.iter().map(|agent| agent.name.as_str()).collect();
+                let found = if names.is_empty() {
+                    "none".into()
+                } else {
+                    names.join(", ")
+                };
                 eprintln!(
-                    "leaf: {name} isn't an installed agent here. Installed: {}. The agent is unchanged.",
-                    if names.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        names.join(", ")
-                    }
+                    "leaf: {name} isn't an installed agent here. Installed: {found}. The agent is unchanged."
                 );
                 return ExitCode::from(2);
             }
         }
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
     };
-    match Store::open(&progress::default_path()).and_then(|store| store.save_agent(pick)) {
+    match Store::open(&progress::default_path()).and_then(|store| store.save_agent(pick.as_deref()))
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("leaf: {e} Questions still go to the agent picked before.");
-            ExitCode::from(1)
+            ExitCode::FAILURE
         }
     }
 }
@@ -918,7 +963,6 @@ fn voices_command(reader: Option<&str>) -> ExitCode {
     }
 }
 
-/// Shows the installed agents; the one picked gets every question from now on.
 /// `leaf ui`: says which look is on, or switches it. Open readers, diffs and
 /// pull requests pick the change up within a second, and Rex's palette is
 /// refreshed so its Dither UI action shows the new state.
@@ -969,37 +1013,6 @@ fn ui_command(args: &[String]) -> ExitCode {
         }
     );
     ExitCode::SUCCESS
-}
-
-fn agents_command() -> ExitCode {
-    let store = match Store::open(&progress::default_path()) {
-        Ok(store) => store,
-        Err(e) => {
-            eprintln!("leaf: {e}");
-            return ExitCode::from(1);
-        }
-    };
-    let current = store.load_agent().ok().flatten();
-    let installed = agent::installed();
-    let pick = match agentpick::pick(&installed, current.as_deref()) {
-        Ok(Some(pick)) => pick,
-        Ok(None) => return ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("leaf: the terminal failed ({e}). The agent is unchanged.");
-            return ExitCode::from(1);
-        }
-    };
-    let name = match pick {
-        agentpick::Pick::Any => None,
-        agentpick::Pick::Agent(name) => Some(name),
-    };
-    match store.save_agent(name) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("leaf: {e} Questions still go to the agent picked before.");
-            ExitCode::from(1)
-        }
-    }
 }
 
 fn is_type_flag(arg: &str) -> bool {
@@ -1122,6 +1135,13 @@ fn open(first: &str, format: Option<format::Format>) -> ExitCode {
                 config.keys.db_input,
             );
         }
+        if pending.is_none()
+            && format.is_none()
+            && !is_url(&target)
+            && model::recognizes(&source_path)
+        {
+            return open_model(&source_path);
+        }
         // Audio files picked here play in the player. Music from the web
         // plays only with `leaf play`, so a YouTube link still reads as a page.
         if pending.is_none()
@@ -1180,8 +1200,14 @@ fn open(first: &str, format: Option<format::Format>) -> ExitCode {
         };
         let failure = Rc::new(RefCell::new(None));
         seen.insert(source_path.clone());
-        let mut options = resume(&target, doc.page_count, &failure);
+        let mut options = resume(
+            &target,
+            doc.page_count,
+            &failure,
+            config.translate_engine().ok().flatten(),
+        );
         options.max_text_width = config.reader.max_width;
+        options.max_image_rows = config.reader.max_image_rows;
         options.colorful_markdown = config.reader.colorful_markdown;
         options.hide_link_urls = config.reader.hide_link_urls;
         options.keys = config.keys.clone();
@@ -1225,6 +1251,16 @@ fn open(first: &str, format: Option<format::Format>) -> ExitCode {
                 );
                 return ExitCode::from(1);
             }
+        }
+    }
+}
+
+fn open_model(path: &Path) -> ExitCode {
+    match model::open(path) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("leaf: {error}");
+            ExitCode::FAILURE
         }
     }
 }

@@ -1,5 +1,5 @@
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -18,6 +18,7 @@ use crate::readerkeys::{BookmarksAction, InkAction, ReaderAction};
 use crate::sheetkeys::SheetAction;
 
 pub const DEFAULT_MAX_WIDTH: u16 = 76;
+pub const DEFAULT_MAX_IMAGE_ROWS: u16 = 28;
 
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -26,8 +27,63 @@ pub struct Config {
     pub diff: DiffConfig,
     pub outline: OutlineConfig,
     pub plan: PlanConfig,
+    #[serde(deserialize_with = "keys_with_layout")]
     pub keys: KeysConfig,
     pub simulator: SimulatorConfig,
+    pub agents: Vec<AgentConfig>,
+    /// What translates a page; left out, nothing does.
+    pub translate: Option<crate::translate::Settings>,
+}
+
+impl Config {
+    /// What translates a page, or `None` when `[translate]` isn't set.
+    pub fn translate_engine(&self) -> Result<Option<crate::translate::Engine>, String> {
+        self.translate
+            .as_ref()
+            .map(crate::translate::Settings::engine)
+            .transpose()
+    }
+}
+
+/// An agent CLI added or customized with `[[agents]]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentConfig {
+    pub name: String,
+    pub start: Option<Vec<String>>,
+}
+
+fn check_agents(agents: &[AgentConfig]) -> Result<(), String> {
+    let mut names = std::collections::HashSet::new();
+    for (index, agent) in agents.iter().enumerate() {
+        let name = &agent.name;
+        if Path::new(name).file_name() != Some(name.as_ref())
+            || name.chars().any(|c| c.is_whitespace() || c.is_control())
+            || name.eq_ignore_ascii_case(crate::palette::ANY_AGENT)
+        {
+            return Err(format!(
+                "agents[{}].name must be an executable name such as fx. The name any is reserved.",
+                index + 1
+            ));
+        }
+        if !names.insert(crate::agent::agent_id(name).to_ascii_lowercase()) {
+            return Err(format!("Agent {name:?} is configured more than once."));
+        }
+        if let Some(start) = &agent.start {
+            let valid = start.split_first().is_some_and(|(program, args)| {
+                !program.trim().is_empty()
+                    && !program.contains("{prompt}")
+                    && args.iter().any(|arg| arg.contains("{prompt}"))
+                    && start.iter().all(|arg| !arg.contains('\0'))
+            });
+            if !valid {
+                return Err(format!(
+                    "Agent {name:?} needs a start array with an executable followed by arguments containing {{prompt}}."
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `[simulator]`: the iOS Simulator pane, on macOS. `leaf sim install`
@@ -94,9 +150,17 @@ macro_rules! keys_config {
         #[serde(default, deny_unknown_fields)]
         pub struct KeysConfig {
             $(pub $field: Keymap<$action>,)+
+            /// `[keys.layout]`: another keyboard layout, for every view.
+            pub layout: keymap::Layout,
         }
 
         impl KeysConfig {
+            /// Hands `[keys.layout]` to every view's keys.
+            fn share_layout(mut self) -> Self {
+                $(self.$field.set_layout(&self.layout);)+
+                self
+            }
+
             /// Every table with every action at its default keys: `leaf keys`.
             pub fn defaults_toml() -> String {
                 [$(keymap::defaults_toml::<$action>()),+].join("\n")
@@ -140,18 +204,39 @@ keys_config! {
     audio_library: AudioLibraryAction,
 }
 
+fn keys_with_layout<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<KeysConfig, D::Error> {
+    KeysConfig::deserialize(deserializer).map(KeysConfig::share_layout)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ReaderConfig {
     pub max_width: u16,
+    /// Tallest an inline figure or equation gets, in rows.
+    pub max_image_rows: u16,
     pub colorful_markdown: bool,
     pub hide_link_urls: bool,
+}
+
+impl ReaderConfig {
+    fn check(&self) -> Result<(), String> {
+        if self.max_width == 0 {
+            return Err("reader.max_width must be an integer from 1 through 65535".into());
+        }
+        if self.max_image_rows == 0 {
+            return Err("reader.max_image_rows must be an integer from 1 through 65535".into());
+        }
+        Ok(())
+    }
 }
 
 impl Default for ReaderConfig {
     fn default() -> Self {
         Self {
             max_width: DEFAULT_MAX_WIDTH,
+            max_image_rows: DEFAULT_MAX_IMAGE_ROWS,
             colorful_markdown: false,
             hide_link_urls: false,
         }
@@ -338,11 +423,8 @@ pub fn load() -> Result<Config, ConfigFailed> {
         Err(error) => return Err(failed(error.to_string())),
     };
     let config: Config = toml::from_str(&text).map_err(|error| failed(error.to_string()))?;
-    if config.reader.max_width == 0 {
-        return Err(failed(
-            "reader.max_width must be an integer from 1 through 65535".into(),
-        ));
-    }
+    config.reader.check().map_err(failed)?;
+    config.translate_engine().map_err(failed)?;
     if !(outline::SIDEBAR_MIN..=outline::SIDEBAR_MAX).contains(&config.outline.width) {
         return Err(failed(format!(
             "outline.width must be from {} through {} columns; it is {}",
@@ -352,6 +434,7 @@ pub fn load() -> Result<Config, ConfigFailed> {
         )));
     }
     config.keys.check_overlaps().map_err(failed)?;
+    check_agents(&config.agents).map_err(failed)?;
     Ok(config)
 }
 
@@ -366,8 +449,11 @@ impl KeysConfig {
             .filter(|(_, action, _)| action.hue().is_some());
         for ((ink_name, ink, _), what) in InkAction::TABLE.iter().zip(InkAction::ABOUT) {
             for (color_name, color, _) in colors.clone() {
-                let theirs = self.reader.chords(*color);
-                if let Some(chord) = self.ink.chords(*ink).iter().find(|c| theirs.contains(c)) {
+                let shared = self
+                    .reader
+                    .effective_chords(*color)
+                    .find(|&chord| self.ink.hears(chord, *ink));
+                if let Some(chord) = shared {
                     return Err(format!(
                         "keys.ink.{ink_name} and keys.reader.{color_name} both use `{}`, so with a stroke picked that key would only {what}. Give one of them another key.",
                         chord.label(),
@@ -382,6 +468,35 @@ impl KeysConfig {
 #[cfg(test)]
 mod tests {
     use super::{Config, simulator_enabled_in, table_name, with_simulator_enabled};
+
+    #[test]
+    fn custom_agents_validate_executable_names_and_prompt_arguments() {
+        let config: Config = toml::from_str(
+            r#"
+            [[agents]]
+            name = "fx"
+            start = ["fx", "{prompt}"]
+
+            [[agents]]
+            name = "other-agent"
+        "#,
+        )
+        .unwrap();
+        assert!(super::check_agents(&config.agents).is_ok());
+
+        for invalid in [
+            r#"{ name = "/opt/bin/fx" }"#,
+            r#"{ name = "any" }"#,
+            r#"{ name = "fx" }, { name = "FX" }"#,
+            r#"{ name = "agy" }, { name = "antigravity" }"#,
+            r#"{ name = "fx", start = [] }"#,
+            r#"{ name = "fx", start = ["fx", "--interactive"] }"#,
+            r#"{ name = "fx", start = ["{prompt}", "{prompt}"] }"#,
+        ] {
+            let parsed: Config = toml::from_str(&format!("agents = [{invalid}]")).unwrap();
+            assert!(super::check_agents(&parsed.agents).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn table_headers_are_read_however_written() {
@@ -520,6 +635,59 @@ mod tests {
     }
 
     #[test]
+    fn the_layout_reaches_every_view() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let config: Config = toml::from_str("[keys.layout]\n\"йо\" = \"qj\"").unwrap();
+        let typed = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+        assert_eq!(
+            config.keys.reader.actions(&typed('й')),
+            config.keys.reader.actions(&typed('q'))
+        );
+        assert_eq!(
+            config.keys.diff.actions(&typed('о')),
+            config.keys.diff.actions(&typed('j'))
+        );
+        assert!(!config.keys.diff.actions(&typed('о')).is_empty());
+    }
+
+    #[test]
+    fn a_color_the_layout_places_on_an_ink_key_is_refused() {
+        for binding in ["р", "alt+р"] {
+            let config: Config = toml::from_str(&format!(
+                "[keys.reader]\ncolor_1 = \"{binding}\"\n[keys.layout]\n\"р\" = \"h\""
+            ))
+            .unwrap();
+            let error = config.keys.check_overlaps().unwrap_err();
+            assert!(
+                error.contains("keys.ink.left") && error.contains("keys.reader.color_1"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_ink_key_cannot_take_a_color_alias() {
+        let layout_and_ink = "[keys.layout]\n\"р\" = \"1\"\n[keys.ink]\nleft = \"р\"";
+        let config: Config = toml::from_str(layout_and_ink).unwrap();
+        let error = config.keys.check_overlaps().unwrap_err();
+        assert!(
+            error.contains("keys.ink.left") && error.contains("keys.reader.color_1"),
+            "{error}"
+        );
+        let shadowed: Config =
+            toml::from_str(&format!("{layout_and_ink}\n[keys.reader]\nquit = \"р\"")).unwrap();
+        assert!(shadowed.keys.check_overlaps().is_ok());
+
+        let shifted: Config =
+            toml::from_str("[keys.layout]\n\"%\" = \"1\"\n[keys.ink]\nleft = \"shift+%\"").unwrap();
+        let error = shifted.keys.check_overlaps().unwrap_err();
+        assert!(
+            error.contains("keys.ink.left") && error.contains("`⇧%`"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn a_bad_binding_names_where_it_is() {
         let error = toml::from_str::<Config>("[keys.reader]\nquit = \"ctl+q\"")
             .unwrap_err()
@@ -552,5 +720,36 @@ mod tests {
         assert!(!default.reader.hide_link_urls);
         assert!(hidden.reader.hide_link_urls);
         assert!(hidden.reader.colorful_markdown);
+    }
+
+    #[test]
+    fn max_image_rows_defaults_to_28_and_takes_a_custom_value() {
+        assert_eq!(Config::default().reader.max_image_rows, 28);
+        assert_eq!(
+            Config::default().reader.max_image_rows,
+            super::DEFAULT_MAX_IMAGE_ROWS
+        );
+        let config: Config = toml::from_str("[reader]\nmax_image_rows = 40").unwrap();
+        assert_eq!(config.reader.max_image_rows, 40);
+    }
+
+    #[test]
+    fn translate_is_off_until_its_table_is_set_and_a_bad_one_is_refused() {
+        let none: Config = toml::from_str("").unwrap();
+        assert_eq!(none.translate_engine(), Ok(None));
+        let set: Config = toml::from_str("[translate]\ncommand = [\"trans\"]").unwrap();
+        assert!(matches!(
+            set.translate_engine(),
+            Ok(Some(crate::translate::Engine::Command(_)))
+        ));
+        let bad: Config = toml::from_str("[translate]\nengine = \"openai-compatible\"").unwrap();
+        assert!(bad.translate_engine().is_err());
+    }
+
+    #[test]
+    fn a_zero_max_image_rows_is_refused() {
+        let config: Config = toml::from_str("[reader]\nmax_image_rows = 0").unwrap();
+        let error = config.reader.check().unwrap_err();
+        assert!(error.contains("reader.max_image_rows"), "{error}");
     }
 }

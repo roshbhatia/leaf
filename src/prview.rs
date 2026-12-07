@@ -807,7 +807,7 @@ impl Page {
             self.focus = Some(next);
             self.reveal = true;
             self.cache = None;
-        } else {
+        } else if detail.inline_comments == pr::InlineComments::Complete {
             let note = if self.pr.read_only() {
                 "No comments yet"
             } else {
@@ -1899,7 +1899,12 @@ impl App {
         let typing = !list.typed.is_empty()
             && matches!(key.code, KeyCode::Char(c) if c.is_alphanumeric())
             && !key.modifiers.contains(KeyModifiers::CONTROL);
-        let action = self.keys.pr_list.actions(&key).first().copied();
+        let action = self
+            .keys
+            .pr_list
+            .actions_while_typing(&key)
+            .first()
+            .copied();
         match action.filter(|_| !typing) {
             // Two tabs, so either arrow flips between them.
             Some(PrListAction::SwitchKind) => {
@@ -1974,7 +1979,12 @@ impl App {
             return Ok(true);
         };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        if self.keys.pr.actions(&key).first() == Some(&PrAction::QuitNow) {
+        let actions = if matches!(&page.mode, Mode::Compose { .. }) {
+            self.keys.pr.actions_while_typing(&key)
+        } else {
+            self.keys.pr.actions(&key)
+        };
+        if actions.first() == Some(&PrAction::QuitNow) {
             return Ok(false);
         }
         page.toast = None;
@@ -2079,7 +2089,7 @@ impl App {
         let half = terminal.size().map(|s| s.height as usize / 2).unwrap_or(10);
         let read_only = page.pr.read_only();
         let mut refused = false;
-        for action in self.keys.pr.actions(&key) {
+        for action in actions {
             use PrAction as A;
             if read_only
                 && matches!(
@@ -3262,7 +3272,14 @@ fn draw_page(
         None => Vec::new(),
     };
     header.push(spread(tabs, checks, w));
-    header.push(Line::default());
+    let inline_notice = match detail.inline_comments {
+        pr::InlineComments::Complete => None,
+        pr::InlineComments::Stale => Some("Line comments not refreshed. Showing saved results."),
+        pr::InlineComments::Unavailable => Some("Line comments unavailable"),
+    };
+    header.push(inline_notice.map_or_else(Line::default, |notice| {
+        Line::from(Span::styled(notice, Style::default().fg(YELLOW)))
+    }));
 
     let header_height = header.len() as u16;
     page.header_area = Rect::new(x, area.y, width, header_height.min(area.height));
@@ -4785,7 +4802,7 @@ fn comments(
         gallery,
         heading_color,
     );
-    if !listed.lines.is_empty() {
+    if !listed.lines.is_empty() || detail.inline_comments != pr::InlineComments::Complete {
         return listed;
     }
     let subject = match detail.kind {
@@ -5239,6 +5256,7 @@ mod tests {
             methods: vec![MergeMethod::Squash, MergeMethod::Merge],
             can_write: true,
             media: Default::default(),
+            inline_comments: pr::InlineComments::Complete,
             timeline: vec![
                 pr::Event {
                     id: None,
@@ -5317,6 +5335,47 @@ mod tests {
         let page = app.page.as_ref().unwrap();
         assert!(matches!(page.mode, Mode::Normal));
         assert_eq!(page.toast.as_deref(), Some(crate::forgejo::READ_ONLY));
+    }
+
+    #[test]
+    fn composing_or_filtering_keeps_printable_layout_keys() {
+        let mut app = app_with_page(detail(State::Open));
+        app.keys = toml::from_str::<crate::config::Config>(
+            "[keys.layout]\n\"Ж?\" = \"j@\"\n[keys.pr]\nquit_now = \"j\"",
+        )
+        .unwrap()
+        .keys;
+        app.page.as_mut().unwrap().mode = Mode::Compose {
+            text: Vec::new(),
+            cursor: 0,
+            reply: None,
+            refused: None,
+        };
+        let backend = ratatui::backend::CrosstermBackend::new(io::stdout());
+        let options = ratatui::TerminalOptions {
+            viewport: ratatui::Viewport::Fixed(Rect::new(0, 0, 90, 30)),
+        };
+        let mut terminal = ratatui::Terminal::with_options(backend, options).unwrap();
+        let key = KeyEvent::new(KeyCode::Char('Ж'), KeyModifiers::SHIFT);
+        assert!(app.page_key(key, &mut terminal).unwrap());
+        assert!(matches!(
+            &app.page.as_ref().unwrap().mode,
+            Mode::Compose { text, .. } if text == &['Ж']
+        ));
+        assert!(
+            !app.page_key(KeyEvent::from(KeyCode::Char('j')), &mut terminal)
+                .unwrap()
+        );
+
+        app.page = None;
+        app.list = Some(list_of(Vec::new()));
+        assert!(
+            app.key(KeyEvent::from(KeyCode::Char('?')), &mut terminal)
+                .unwrap()
+        );
+        let list = app.list.unwrap();
+        assert_eq!(list.typed, "?");
+        assert_eq!(list.scope, Scope::All);
     }
 
     #[test]
@@ -5780,6 +5839,43 @@ mod tests {
         )
         .lines;
         assert!(texts(&lines)[0].starts_with("No comments on this pull request yet"));
+    }
+
+    #[test]
+    fn line_comment_failures_stay_visible_in_comments_and_timeline() {
+        let mut d = detail(State::Open);
+        d.timeline.truncate(1);
+        let mut app = app_with_page(d);
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(90, 20))
+            .expect("test terminal");
+
+        for (status, notice) in [
+            (pr::InlineComments::Unavailable, "Line comments unavailable"),
+            (pr::InlineComments::Stale, "Line comments not refreshed"),
+        ] {
+            let page = app.page.as_mut().unwrap();
+            let Load::Ready(detail) = &page.detail else {
+                unreachable!()
+            };
+            let mut next = detail.clone();
+            next.inline_comments = status;
+            page.refreshed(next);
+            for tab in [Tab::Comments, Tab::Timeline] {
+                app.page.as_mut().unwrap().show(tab);
+                terminal.draw(|f| app.draw(f)).expect("draws");
+                let buffer = terminal.backend().buffer();
+                let screen = (0..buffer.area.height)
+                    .map(|y| {
+                        (0..buffer.area.width)
+                            .map(|x| buffer[(x, y)].symbol())
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(screen.contains(notice), "{screen}");
+                assert!(!screen.contains("No comments"), "{screen}");
+            }
+        }
     }
 
     #[test]

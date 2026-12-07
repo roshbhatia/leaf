@@ -18,8 +18,6 @@ use crate::scheme::Colors;
 use crate::syntax;
 use crate::{font, math};
 
-/// Tallest an image gets, in rows, so one figure never fills several screens.
-const MAX_IMAGE_ROWS: u16 = 28;
 /// Rows held for a remote image whose size isn't known yet.
 const REMOTE_IMAGE_ROWS: u16 = 12;
 
@@ -123,6 +121,14 @@ pub struct Heading {
     pub row: usize,
 }
 
+/// A decorative heading omitted from selectable text.
+#[derive(Debug)]
+pub(crate) struct BigHeading {
+    pub text_offset: usize,
+    pub text_len: usize,
+    pub rows: std::ops::Range<usize>,
+}
+
 /// A page laid out at one width.
 #[derive(Debug, Default)]
 pub struct Laid {
@@ -140,6 +146,9 @@ pub struct Laid {
     pub hidden_link_urls: Vec<std::ops::Range<usize>>,
     /// Numbered in the order they are drawn.
     pub headings: Vec<Heading>,
+    pub(crate) big_headings: Vec<BigHeading>,
+    /// The start of each rendered block in page text and in Markdown bytes.
+    pub(crate) markdown_blocks: Vec<(usize, usize)>,
 }
 
 impl Laid {
@@ -191,15 +200,22 @@ const PIXELS_PER_COLUMN: u32 = 8;
 pub const PAGE_PIXELS: u32 = 1600;
 
 /// Terminal cell size for an image, given the column budget, the image's
-/// pixel size and a cell's pixel size (for its shape).
-pub fn image_cells(max_cols: u16, size: ImageSize, cell: (u16, u16)) -> (u16, u16) {
+/// pixel size, a cell's pixel size (for its shape) and the tallest a figure
+/// may get.
+pub fn image_cells(
+    max_cols: u16,
+    size: ImageSize,
+    cell: (u16, u16),
+    max_image_rows: u16,
+) -> (u16, u16) {
     let (width, height) = (size.pixels.0.max(1), size.pixels.1.max(1));
     let (cell_w, cell_h) = (cell.0.max(1) as u32, cell.1.max(1) as u32);
     let max_cols = max_cols.max(1);
+    let max_rows = max_image_rows.max(1);
     let (cols, tallest) = match size.kind {
         ImageKind::Figure => (
             (width.div_ceil(PIXELS_PER_COLUMN) as u16).clamp(1, max_cols),
-            MAX_IMAGE_ROWS,
+            max_rows,
         ),
         ImageKind::Page => (
             ((max_cols as u32 * width.min(PAGE_PIXELS)).div_ceil(PAGE_PIXELS) as u16)
@@ -242,6 +258,12 @@ struct Image {
     link: Option<Link>,
 }
 
+#[derive(Debug, Clone, Default)]
+struct ListItem {
+    start: Option<usize>,
+    blocks: Vec<Node>,
+}
+
 #[derive(Debug, Clone)]
 enum Node {
     Paragraph(Inlines),
@@ -257,7 +279,7 @@ enum Node {
     },
     List {
         start: Option<u64>,
-        items: Vec<Vec<Node>>,
+        items: Vec<ListItem>,
         tight: bool,
     },
     Table {
@@ -294,6 +316,9 @@ struct Builder {
     /// Whether HTML blocks are converted to markdown and read; off while reading a converted block.
     read_html: bool,
     in_heading: bool,
+    event_start: usize,
+    inline_start: Option<usize>,
+    root_offsets: Vec<usize>,
 }
 
 /// A table being read: its head, the rows so far, and the cells of the row in progress.
@@ -309,10 +334,10 @@ enum Frame {
     Quote(Option<BlockQuoteKind>, Vec<Node>),
     List {
         start: Option<u64>,
-        items: Vec<Vec<Node>>,
+        items: Vec<ListItem>,
         tight: bool,
     },
-    Item(Vec<Node>),
+    Item(ListItem),
     Footnote(String, Vec<Node>),
     Definitions(Vec<Node>),
     Definition(Vec<Node>),
@@ -323,15 +348,15 @@ impl Frame {
         match self {
             Frame::Root(b)
             | Frame::Quote(_, b)
-            | Frame::Item(b)
             | Frame::Footnote(_, b)
             | Frame::Definitions(b)
             | Frame::Definition(b) => b,
+            Frame::Item(item) => &mut item.blocks,
             Frame::List { items, .. } => {
                 if items.is_empty() {
-                    items.push(Vec::new());
+                    items.push(ListItem::default());
                 }
-                items.last_mut().expect("an item exists")
+                &mut items.last_mut().expect("an item exists").blocks
             }
         }
     }
@@ -347,6 +372,7 @@ impl Builder {
     }
 
     fn text(&mut self, text: &str) {
+        self.inline_start.get_or_insert(self.event_start);
         let style = self.style();
         let link = self.links.last().cloned();
         match self.inlines.last_mut() {
@@ -380,11 +406,19 @@ impl Builder {
             self.flush_paragraph();
             self.emit(Node::DisplayMath(run));
         } else {
+            self.inline_start.get_or_insert(self.event_start);
             self.inlines.push(run);
         }
     }
 
     fn emit(&mut self, node: Node) {
+        self.emit_at(node, self.event_start);
+    }
+
+    fn emit_at(&mut self, node: Node, start: usize) {
+        if self.stack.len() == 1 {
+            self.root_offsets.push(start);
+        }
         if let Some(frame) = self.stack.last_mut() {
             frame.blocks().push(node);
         }
@@ -400,6 +434,7 @@ impl Builder {
 
     /// Ends the inline text gathered so far as a paragraph (or figures).
     fn flush_paragraph(&mut self) {
+        let start = self.inline_start.take().unwrap_or(self.event_start);
         let inlines = std::mem::take(&mut self.inlines);
         let images = std::mem::take(&mut self.images);
         let only_images = !images.is_empty()
@@ -411,7 +446,7 @@ impl Builder {
                         .all(|c| c == IMAGE_MARK || c.is_whitespace())
             });
         if only_images {
-            self.emit(Node::Figures(images));
+            self.emit_at(Node::Figures(images), start);
         } else if inlines.iter().any(|r| !r.text.trim().is_empty()) {
             let inlines = if images.is_empty() {
                 inlines
@@ -424,7 +459,7 @@ impl Builder {
                     })
                     .collect()
             };
-            self.emit(Node::Paragraph(inlines));
+            self.emit_at(Node::Paragraph(inlines), start);
         }
     }
 }
@@ -468,7 +503,14 @@ pub(crate) fn code_style(kind: syntax::Kind) -> Style {
     }
 }
 
-fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
+fn parse(markdown: &str, read_html: bool) -> impl Iterator<Item = Node> + use<> {
+    parse_with_offsets(markdown, read_html).map(|(node, _)| node)
+}
+
+fn parse_with_offsets(
+    markdown: &str,
+    read_html: bool,
+) -> impl Iterator<Item = (Node, usize)> + use<> {
     let mut b = Builder {
         stack: vec![Frame::Root(Vec::new())],
         styles: Vec::new(),
@@ -480,16 +522,24 @@ fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
         table: None,
         read_html,
         in_heading: false,
+        event_start: 0,
+        inline_start: None,
+        root_offsets: Vec::new(),
     };
     let mut image_depth = 0usize;
     let mut image_kinds = Vec::new();
     // Keep wikilink embeds out of the image loader, which uses MARKDOWN.
-    let mut events =
-        Parser::new_ext(markdown, MARKDOWN.union(Options::ENABLE_WIKILINKS)).peekable();
-    while let Some(event) = events.next() {
+    let mut events = Parser::new_ext(markdown, MARKDOWN.union(Options::ENABLE_WIKILINKS))
+        .into_offset_iter()
+        .peekable();
+    while let Some((event, span)) = events.next() {
+        b.event_start = span.start;
         match event {
             Event::Start(tag) => match tag {
-                Tag::Paragraph => b.flush_paragraph(),
+                Tag::Paragraph => {
+                    b.flush_paragraph();
+                    b.inline_start = Some(span.start);
+                }
                 Tag::Heading { .. } => {
                     b.flush_paragraph();
                     b.in_heading = true;
@@ -533,14 +583,21 @@ fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
                 }
                 Tag::Item => {
                     b.flush_paragraph();
-                    b.stack.push(Frame::Item(Vec::new()));
+                    b.stack.push(Frame::Item(ListItem {
+                        // Converted HTML does not have list offsets in the original Markdown.
+                        start: read_html.then_some(span.start),
+                        blocks: Vec::new(),
+                    }));
                 }
                 Tag::Table(_) => {
                     b.flush_paragraph();
                     b.table = Some(TableParts::default());
                 }
                 Tag::TableHead | Tag::TableRow => {}
-                Tag::TableCell => b.inlines.clear(),
+                Tag::TableCell => {
+                    b.inlines.clear();
+                    b.inline_start = None;
+                }
                 Tag::Emphasis => b.push_style(|s| s.add_modifier(Modifier::ITALIC)),
                 Tag::Strong => b.push_style(|s| s.add_modifier(Modifier::BOLD)),
                 Tag::Strikethrough => {
@@ -594,6 +651,7 @@ fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
                         HeadingLevel::H6 => 6,
                     };
                     let inlines = std::mem::take(&mut b.inlines);
+                    b.inline_start = None;
                     b.images.clear();
                     b.emit(Node::Heading(depth, inlines));
                 }
@@ -649,7 +707,7 @@ fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
                         // Other HTML (a README's centered logo, <details>) is read as the markdown it stands for.
                         _ if b.read_html => {
                             for node in htmd::convert(&html)
-                                .map(|md| parse(&md, false))
+                                .map(|md| parse(&md, false).collect::<Vec<_>>())
                                 .unwrap_or_default()
                             {
                                 b.emit(node);
@@ -683,6 +741,7 @@ fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
                 }
                 TagEnd::TableCell => {
                     let cell = std::mem::take(&mut b.inlines);
+                    b.inline_start = None;
                     if let Some(table) = b.table.as_mut() {
                         table.row.push(cell);
                     }
@@ -776,9 +835,9 @@ fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
                     // Convert them together so the image keeps its link.
                     let mut html = html.into_string();
                     let mut has_image = HTML_IMAGE.is_match(&html);
-                    while matches!(events.peek(), Some(Event::InlineHtml(tag)) if !LINE_BREAK.is_match(tag))
+                    while matches!(events.peek(), Some((Event::InlineHtml(tag), _)) if !LINE_BREAK.is_match(tag))
                     {
-                        let Some(Event::InlineHtml(tag)) = events.next() else {
+                        let Some((Event::InlineHtml(tag), _)) = events.next() else {
                             break;
                         };
                         has_image |= HTML_IMAGE.is_match(&tag);
@@ -822,10 +881,43 @@ fn parse(markdown: &str, read_html: bool) -> Vec<Node> {
         }
     }
     b.flush_paragraph();
-    match b.stack.into_iter().next() {
+    let blocks = match b.stack.into_iter().next() {
         Some(Frame::Root(blocks)) => blocks,
         _ => Vec::new(),
+    };
+    blocks.into_iter().zip(b.root_offsets)
+}
+
+/// Image destinations present in the source, before translated Markdown is read.
+pub(crate) fn image_destinations(markdown: &str) -> std::collections::HashSet<String> {
+    fn walk(node: Node, destinations: &mut std::collections::HashSet<String>) {
+        match node {
+            Node::Figures(images) => {
+                destinations.extend(images.into_iter().map(|image| image.href))
+            }
+            Node::Quote(_, children)
+            | Node::Footnote(_, children)
+            | Node::Definitions(children)
+            | Node::Definition(children) => {
+                for child in children {
+                    walk(child, destinations);
+                }
+            }
+            Node::List { items, .. } => {
+                for item in items {
+                    for child in item.blocks {
+                        walk(child, destinations);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
+    let mut destinations = std::collections::HashSet::new();
+    for node in parse(markdown, true) {
+        walk(node, &mut destinations);
+    }
+    destinations
 }
 
 // ---------------------------------------------------------------------------
@@ -886,6 +978,8 @@ struct Ctx<'a> {
     /// A terminal cell's size in pixels.
     cell: (u16, u16),
     family: Option<&'a str>,
+    /// Tallest an inline figure or equation gets, in rows.
+    max_image_rows: u16,
     quote_depth: usize,
     /// The reader font's size on the grid, measured on first use. `None`
     /// inside means the font is proportional and the terminal draws the grid.
@@ -1001,7 +1095,7 @@ impl Ctx<'_> {
         let height = h as f64 * f64::from(cols) / f64::from(natural);
         let row_height = f64::from(PIXELS_PER_COLUMN) * f64::from(self.cell.1.max(1))
             / f64::from(self.cell.0.max(1));
-        let rows = ((height / row_height).ceil() as u16).clamp(1, MAX_IMAGE_ROWS);
+        let rows = ((height / row_height).ceil() as u16).clamp(1, self.max_image_rows.max(1));
         (cols, rows)
     }
 
@@ -1204,13 +1298,19 @@ impl Ctx<'_> {
         // stay in regular text so their underline and label are readable.
         // Custom reader fonts draw headings with the same proportional layout at
         // every width, so their source offsets never shift across this threshold.
-        if self.family.is_none()
+        let was_big = self.family.is_none()
             && depth == 1
             && !runs
                 .iter()
                 .any(|r| r.math.is_some() || r.style.add_modifier.contains(Modifier::UNDERLINED))
-            && font::width(&text) <= width as usize
-        {
+            && font::width(&text) <= width as usize;
+        let start_row = self.laid.rows.len();
+        let style = if depth <= 3 {
+            accent.add_modifier(Modifier::BOLD)
+        } else {
+            accent.add_modifier(Modifier::BOLD | Modifier::ITALIC)
+        };
+        if was_big && font::covers(&text) {
             let w = font::width(&text) as u16;
             let x = if align == Align::Center {
                 x + (width - w) / 2
@@ -1227,21 +1327,38 @@ impl Ctx<'_> {
                     }],
                 });
             }
-            return;
-        }
-        let style = if depth <= 3 {
-            accent.add_modifier(Modifier::BOLD)
+        } else if was_big {
+            // Draw the title in regular letters while preserving its
+            // historical omission from selectable text.
+            let cells: Vec<_> = runs
+                .iter()
+                .flat_map(|run| {
+                    run.text
+                        .chars()
+                        .filter(|&c| c != IMAGE_MARK)
+                        .map(|c| Cell::Text(c, style.patch(run.style), None))
+                })
+                .collect();
+            self.flow(&cells, x, width, align, Wrap::Word, false);
         } else {
-            accent.add_modifier(Modifier::BOLD | Modifier::ITALIC)
-        };
-        let runs: Vec<Run> = runs
-            .iter()
-            .map(|r| Run {
-                style: style.patch(r.style),
-                ..r.clone()
-            })
-            .collect();
-        self.flow_runs(&runs, x, width, align, Wrap::Word);
+            let runs: Vec<Run> = runs
+                .iter()
+                .map(|r| Run {
+                    style: style.patch(r.style),
+                    // Preserve the old offsets of image markers as spaces.
+                    text: r.text.replace(IMAGE_MARK, " "),
+                    ..r.clone()
+                })
+                .collect();
+            self.flow_runs(&runs, x, width, align, Wrap::Word);
+        }
+        if was_big {
+            self.laid.big_headings.push(BigHeading {
+                text_offset: self.laid.text.len(),
+                text_len: text.chars().count() + 1,
+                rows: start_row..self.laid.rows.len(),
+            });
+        }
     }
 
     fn figures(&mut self, images: &[Image], x: u16, width: u16) {
@@ -1249,7 +1366,7 @@ impl Ctx<'_> {
         let mut used: u16 = 0;
         for image in images {
             let (cols, rows) = match (self.image_sizes)(&image.href) {
-                Some(size) => image_cells(width, size, self.cell),
+                Some(size) => image_cells(width, size, self.cell, self.max_image_rows),
                 None if image.href.starts_with("http") => (width, REMOTE_IMAGE_ROWS),
                 None => continue,
             };
@@ -1425,7 +1542,21 @@ impl Ctx<'_> {
         self.grid_rows(first_row);
     }
 
-    fn list(&mut self, start: Option<u64>, items: &[Vec<Node>], tight: bool, x: u16, width: u16) {
+    fn record_markdown_block(&mut self, index: usize, start: usize, byte: usize) {
+        let blocks = &mut self.laid.markdown_blocks;
+        // An item may start directly with a nested item. The innermost
+        // position describes the text at that offset more precisely.
+        if self.laid.text.len() > start
+            && blocks.get(index).is_none_or(|&(first, _)| first > start)
+            && blocks[..index]
+                .last()
+                .is_none_or(|&(_, previous)| previous != byte)
+        {
+            blocks.insert(index, (start, byte));
+        }
+    }
+
+    fn list(&mut self, start: Option<u64>, items: &[ListItem], tight: bool, x: u16, width: u16) {
         let markers: Vec<String> = (0..items.len())
             .map(|i| match start {
                 Some(n) => format!("{}.", n + i as u64),
@@ -1437,7 +1568,12 @@ impl Ctx<'_> {
             if i > 0 && !tight {
                 self.blank();
             }
-            self.hanging(marker, marker_width, item, x, width, !tight);
+            let before = self.laid.text.len();
+            let index = self.laid.markdown_blocks.len();
+            self.hanging(marker, marker_width, &item.blocks, x, width, !tight);
+            if let Some(byte) = item.start {
+                self.record_markdown_block(index, before, byte);
+            }
         }
     }
 
@@ -1959,9 +2095,20 @@ pub fn layout_with_colors(
     colors: MarkdownColors,
     link_urls: LinkUrls,
 ) -> Laid {
-    layout_reader(markdown, width, cell, image_sizes, colors, link_urls, None)
+    layout_reader(
+        markdown,
+        width,
+        cell,
+        image_sizes,
+        colors,
+        link_urls,
+        None,
+        crate::config::DEFAULT_MAX_IMAGE_ROWS,
+    )
 }
 
+/// Lays out a reader page. `max_image_rows` caps how tall an inline figure or equation gets.
+#[allow(clippy::too_many_arguments)]
 pub fn layout_reader(
     markdown: &str,
     width: u16,
@@ -1970,6 +2117,7 @@ pub fn layout_reader(
     colors: MarkdownColors,
     link_urls: LinkUrls,
     family: Option<&str>,
+    max_image_rows: u16,
 ) -> Laid {
     let mut ctx = Ctx {
         laid: Laid {
@@ -1981,14 +2129,18 @@ pub fn layout_reader(
         link_urls,
         cell,
         family,
+        max_image_rows,
         quote_depth: 0,
         grid_size: None,
     };
-    for node in parse(markdown, true) {
+    for (node, byte) in parse_with_offsets(markdown, true) {
+        let start = ctx.laid.text.len();
+        let index = ctx.laid.markdown_blocks.len();
         if spaced_above(&node) {
             ctx.blank();
         }
         ctx.block(&node, 0, width);
+        ctx.record_markdown_block(index, start, byte);
         ctx.blank();
     }
     ctx.laid
@@ -2504,20 +2656,66 @@ mod tests {
             pixels,
             kind: ImageKind::Page,
         };
+        let cap = crate::config::DEFAULT_MAX_IMAGE_ROWS;
         // A portrait page is as tall as its width makes it, past a figure's cap.
-        let (cols, rows) = image_cells(76, page((PAGE_PIXELS, PAGE_PIXELS * 1294 / 1000)), (8, 16));
+        let (cols, rows) = image_cells(
+            76,
+            page((PAGE_PIXELS, PAGE_PIXELS * 1294 / 1000)),
+            (8, 16),
+            cap,
+        );
         assert_eq!(cols, 76);
-        assert!(rows > MAX_IMAGE_ROWS, "{rows}");
+        assert!(rows > cap, "{rows}");
         // Widening the column zooms it.
         assert_eq!(
-            image_cells(152, page((PAGE_PIXELS, PAGE_PIXELS)), (8, 16)).0,
+            image_cells(152, page((PAGE_PIXELS, PAGE_PIXELS)), (8, 16), cap).0,
             152
         );
         // Half a page wide takes half the column.
-        assert_eq!(image_cells(76, page((PAGE_PIXELS / 2, 100)), (8, 16)).0, 38);
+        assert_eq!(
+            image_cells(76, page((PAGE_PIXELS / 2, 100)), (8, 16), cap).0,
+            38
+        );
         // A figure keeps its cap.
         let figure = ImageSize::from((PAGE_PIXELS, PAGE_PIXELS * 2));
-        assert_eq!(image_cells(76, figure, (8, 16)).1, MAX_IMAGE_ROWS);
+        assert_eq!(image_cells(76, figure, (8, 16), cap).1, cap);
+    }
+
+    #[test]
+    fn max_image_rows_caps_figures_and_not_pages() {
+        let figure = ImageSize::from((160, 2000));
+        for (cap, expected) in [(0, 1), (5, 5), (28, 28), (80, 80)] {
+            assert_eq!(image_cells(76, figure, (8, 16), cap), (20, expected));
+        }
+        let page = ImageSize {
+            pixels: (PAGE_PIXELS, PAGE_PIXELS),
+            kind: ImageKind::Page,
+        };
+        let capped = image_cells(76, page, (8, 16), 1);
+        assert!(capped.1 > 28, "{}", capped.1);
+        assert_eq!(capped, image_cells(76, page, (8, 16), 28));
+    }
+
+    #[test]
+    fn display_math_stops_at_max_image_rows() {
+        let sizes = |_: &str| Some(ImageSize::from((80, 4000)));
+        let lay_out = |max_image_rows| {
+            layout_reader(
+                "$$x$$",
+                76,
+                (8, 16),
+                &sizes,
+                MarkdownColors::uniform(Color::Blue),
+                LinkUrls::Show,
+                None,
+                max_image_rows,
+            )
+        };
+        assert_eq!(
+            lay_out(crate::config::DEFAULT_MAX_IMAGE_ROWS).figures[0].rows,
+            28
+        );
+        assert_eq!(lay_out(100).figures[0].rows, 100);
     }
 
     fn plain_cells(text: &str) -> Vec<Cell<'static>> {
@@ -2658,6 +2856,44 @@ mod tests {
     }
 
     #[test]
+    fn buffered_text_has_its_own_markdown_position_around_display_math() {
+        let source = "Before $$x$$ after";
+        let laid = layout(source, 60, (8, 16), &|_| None);
+        let starts: Vec<_> = laid.markdown_blocks.iter().map(|&(_, byte)| byte).collect();
+        assert_eq!(starts.len(), 3, "{starts:?}");
+        assert_eq!(starts[0], 0);
+        assert!(source[starts[1]..].starts_with("$$x$$"));
+        assert_eq!(source[starts[2]..].trim(), "after");
+    }
+
+    #[test]
+    fn a_title_the_big_letters_cant_spell_is_drawn_as_text() {
+        let rows = draw("# 示範 Demo\n\nAfter", 40);
+        // The test grid pads each wide character with a blank cell.
+        assert!(
+            rows.iter()
+                .any(|row| row.contains('示') && row.contains("Demo")),
+            "{rows:?}"
+        );
+    }
+
+    #[test]
+    fn short_fallback_headings_preserve_existing_text_offsets() {
+        for heading in ["示範", "Straße", "![icon](icon.png) Title"] {
+            let markdown = format!("# {heading}\n\nAfter");
+            let laid = layout(&markdown, 60, (8, 16), &|_| None);
+            assert_eq!(laid.text.iter().collect::<String>(), "After\n");
+            assert!(
+                laid.rows
+                    .iter()
+                    .flat_map(|row| &row.segs)
+                    .all(|seg| !seg.text.contains(IMAGE_MARK))
+            );
+            assert!(laid.locate(0).0 > laid.headings[0].row);
+        }
+    }
+
+    #[test]
     fn a_heading_is_recorded_at_the_row_it_starts_on() {
         // A short title is drawn as big letters, which the page text leaves out.
         let laid = layout("# Hi\n\nAfter", 40, (8, 16), &no_images);
@@ -2688,6 +2924,7 @@ mod tests {
             MarkdownColors::uniform(Color::Blue),
             LinkUrls::Show,
             Some("Georgia"),
+            crate::config::DEFAULT_MAX_IMAGE_ROWS,
         );
         let wide = layout_reader(
             md,
@@ -2697,6 +2934,7 @@ mod tests {
             MarkdownColors::uniform(Color::Blue),
             LinkUrls::Show,
             Some("Georgia"),
+            crate::config::DEFAULT_MAX_IMAGE_ROWS,
         );
         assert_eq!(narrow.text, wide.text);
         assert_eq!(
@@ -2717,6 +2955,7 @@ mod tests {
             MarkdownColors::uniform(Color::Blue),
             LinkUrls::Show,
             Some("Georgia"),
+            crate::config::DEFAULT_MAX_IMAGE_ROWS,
         );
         let math_row = laid
             .rows
@@ -2750,6 +2989,7 @@ mod tests {
                 MarkdownColors::uniform(Color::Blue),
                 LinkUrls::Show,
                 family,
+                crate::config::DEFAULT_MAX_IMAGE_ROWS,
             )
         };
         let terminal = reader(None);
@@ -2787,6 +3027,7 @@ mod tests {
             MarkdownColors::uniform(Color::Blue),
             LinkUrls::Show,
             Some(serif),
+            crate::config::DEFAULT_MAX_IMAGE_ROWS,
         );
         let text: String = laid.text.iter().collect();
         let row_of = |needle: &str| laid.locate(text.find(needle).expect("in the text")).0;

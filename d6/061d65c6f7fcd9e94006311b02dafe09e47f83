@@ -1,0 +1,23 @@
+src/tempo.rs
+  s_6228520ec92b19::t_2c4ece15e2bc2d 44,78,161-169,171,173-175,189-190
+CHANGELOG.md
+  s_6228520ec92b19::t_3f39ab1560575e 8-9
+src/upgrade.rs
+  s_6228520ec92b19::t_3f39ab1560575e 20,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6061d65c6f7fcd9e94006311b02dafe09e47f83",
+  "prompts": {},
+  "sessions": {
+    "s_6228520ec92b19": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2486d-4e05-7740-aecb-057853caeaed",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Roshan Bhatia <rshnbhatia@gmail.com>"
+    }
+  }
+}

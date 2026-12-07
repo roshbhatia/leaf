@@ -110,7 +110,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test
-        run: cargo test --locked
+        run: |
+          # Run the wall-clock benchmark without other tests competing for CPU.
+          benchmark=tempo::tests::stretching_stereo_music_keeps_well_ahead_of_playing_it
+          cargo test --locked -- --skip "$benchmark"
+          cargo test --locked --bin leaf "$benchmark" -- --exact
 
   build:
     name: Build ${{ matrix.target }}

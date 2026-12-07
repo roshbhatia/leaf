@@ -5,6 +5,8 @@
 ## 0.20.5-sysinit.1
 
 - Selection questions can be sent back to their originating WezTerm pane.
+- Stereo audio tempo matching reuses samples across overlapping windows.
+- Release and upgrade links point to the Leaf fork.
 
 ## 0.20.5
 

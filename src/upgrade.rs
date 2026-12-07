@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::spinner;
 
-const REPO: &str = "DeepanshuMishraa/leaf";
+const REPO: &str = "roshbhatia/leaf";
 const USER_AGENT: &str = concat!("leaf/", env!("CARGO_PKG_VERSION"));
 /// A release archive larger than this is refused rather than held in memory.
 const MAX_ARCHIVE: u64 = 256 * 1024 * 1024;
@@ -89,7 +89,7 @@ pub enum UpgradeFailed {
     )]
     UnsupportedPlatform,
     #[error(
-        "This leaf ({0}) is a pre-release build, and leaf upgrade only moves between releases. Install the newest release with: curl -fsSL https://leaf.dipxsy.app | sh"
+        "This leaf ({0}) is a pre-release build, and leaf upgrade only moves between releases. Update it through your package manager or download a fork build from https://github.com/{REPO}/releases"
     )]
     PreRelease(&'static str),
     #[error(

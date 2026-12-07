@@ -41,6 +41,7 @@ pub struct Stretch {
     /// Output samples ready to hand out, and how many have been.
     ready: Vec<f32>,
     taken: usize,
+    search: Vec<f32>,
 }
 
 impl Default for Stretch {
@@ -74,6 +75,7 @@ impl Stretch {
             tail: vec![0.0; hop * channels],
             ready: Vec::new(),
             taken: 0,
+            search: Vec::new(),
         }
     }
 
@@ -156,11 +158,21 @@ impl Stretch {
                     .step_by(stride)
                     .map(|i| mixed((natural + i) as isize))
                     .collect();
+                let lowest = nominal.saturating_sub(reach);
+                let highest = nominal + reach;
+                let refinement = stride * 2;
+                let search_start = lowest.saturating_sub(refinement);
+                let search_end = highest + refinement + hop;
+                // Candidate windows overlap. Mix their samples once per hop.
+                self.search.clear();
+                self.search
+                    .extend((search_start..search_end).map(|i| mixed(i as isize)));
                 let score = |candidate: usize| -> f32 {
-                    heading
+                    self.search[candidate - search_start..]
                         .iter()
-                        .enumerate()
-                        .map(|(k, h)| h * mixed((candidate + k * stride) as isize))
+                        .step_by(stride)
+                        .zip(&heading)
+                        .map(|(sample, h)| h * sample)
                         .sum()
                 };
                 let best_of = |candidates: &mut dyn Iterator<Item = usize>| {
@@ -174,10 +186,8 @@ impl Stretch {
                 // Every few positions first, then each one near the best of
                 // those: a fraction of the work of trying them all, which
                 // the audio thread can't afford at music's sample rates.
-                let lowest = nominal.saturating_sub(reach);
-                let highest = nominal + reach;
-                let coarse = best_of(&mut (lowest..=highest).step_by(stride * 2));
-                best_of(&mut (coarse.saturating_sub(stride * 2)..=coarse + stride * 2))
+                let coarse = best_of(&mut (lowest..=highest).step_by(refinement));
+                best_of(&mut (coarse.saturating_sub(refinement)..=coarse + refinement))
             }
             _ => nominal,
         };

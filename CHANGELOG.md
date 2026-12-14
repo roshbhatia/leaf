@@ -1,6 +1,48 @@
 # Changelog
 
-## Unreleased
+## 0.21.2-sysinit.1
+
+This fork includes the upstream 0.21.2 changes below. Selected text still goes back to the terminal pane that opened Leaf.
+
+## 0.21.2
+
+- Press `e` in a local `leaf diff` or `leaf review` to edit the current line. In Rex, Herdr and tmux, the editor opens in a pane on the right and the diff updates as you save. Elsewhere, quit the editor to return to Leaf. Rebind `edit` under `[keys.diff]` (#171).
+- Press `/` in `leaf diff`, `leaf review` or a pull request's Code tab to find text across files. `enter` highlights all matches and the footer shows which one you're on. Press `n` or `N` to move between matches and `esc` to clear the search (#169).
+- Pictures in Markdown and other documents are sharp when leaf starts in a split Rex has just opened. The reader measured the pane's cells once at start, while the new split still reported 8×16 pixels per cell, drew each picture for that size, and left the terminal to stretch it. It now uses the cell size from the pane's latest resize, as standalone pictures already did (#168).
+- Set Android screen and power options for scrcpy mirroring from `leaf sim open` or `[simulator]` in `config.toml` (#160).
+- Android mirroring sends taps and drags through scrcpy when its control socket is available (#159).
+- Mirror connected Android devices at up to 60 fps when scrcpy is installed on the Mac. Leaf falls back to ADB screenshots when the stream is unavailable (#158).
+- Open a connected Android phone with `leaf sim open adb-<serial>` or select it in Rex. Leaf leaves the device running when its pane closes (#156).
+- Dragging with the mouse copies the selection to the clipboard when you let go in `leaf plan`, `leaf diff`, `leaf review`, spreadsheets and `leaf db`. In `leaf plan`, dragging can cross blocks to copy multiple paragraphs, while single-block selections still take notes with `c`, `x` and `r`. In `leaf diff`, dragging in split view copies lines from the side you grabbed. The reader now shows a short copied notice when a drag copies text (#166).
+- Open a flat simulator screen with `leaf sim open --2d` or set `flat = true` under `[simulator]`. Flat mode works without downloaded phone models (#157).
+
+## 0.21.1
+
+- In Rex, `leaf pr` reports the open pull request with a program status record. The tab shows a spinner while its checks run, an error when one fails, blocked when it conflicts with or is behind its base, and done when it's ready to merge. The record goes when you return to the list or quit (#164).
+- The whiteboard is sharp when `leaf board` starts in a split Rex has just opened. It measured the pane's cells once at start, while the new split still reported 8×16 pixels per cell, and painted at that size on a Retina display. It now measures them again each time the pane resizes (#163).
+- `leaf design <file.leaf>` opens a design canvas pane on macOS. Your agent writes HTML and CSS designs, several takes side by side, and the canvas reloads as the file changes. Click a layer to inspect its spacing, colors and tokens, press `c` to comment on it, and `S` to send every comment to the agent. `leaf design new`, `check`, `tree`, `comments` and `shot` help the agent write and check designs, and the new `leaf-design` skill teaches it the format. Scroll zooms and dragging pans. The title, zoom, layer details, comment box and messages are drawn as terminal text in your terminal's font and theme, the terminal's own background shows behind the artboards, and the designs are drawn sharp at the pane's full resolution. The skill opens the canvas beside the agent as soon as it starts a design, so you watch each save land (#155).
+- leaf builds and runs on Windows: the readers, the diff and pull request viewers, the whiteboard and `leaf config`. `leaf rex install` there puts Leaf in the Windows Rex app's command palette (`ctrl+shift+p`), with the config in `%AppData%\rex`. Its actions run this `leaf.exe` in local sessions and leaf on the host in remote ones. `leaf sim` says it runs on macOS only. `leaf browser` opens Terminal Browser when it's on `PATH`, and `leaf browser setup` says its installer doesn't run on Windows (#154).
+- Install leaf on Windows from PowerShell with `irm https://leaf.dipxsy.app/install.ps1 | iex`. It downloads the prebuilt `leaf.exe` that releases now include, checks it, and adds its folder to your `PATH` (#154).
+- Zoom into SVGs, photos and original-layout Office pages with `+` or `=`, zoom out with `-`, and reset with `0`. In Rex, `cmd++` and `cmd+-` also zoom the image. Scroll to zoom a standalone picture and drag to pan. In kitty-graphics terminals the picture is sent once, and zooming or panning only moves the part shown instead of a new image each step. The reader sends the image and text together when the pane resizes (#152).
+
+- In a Terminal Browser pane opened by Leaf in Rex, selecting an element with React Grab opens a question box. Enter sends the question and element to the agent chosen in Leaf. Esc cancels.
+
+- Leaf offers to install Terminal Browser after an interactive install or upgrade. You can decline and use Leaf's built-in WebKit browser on macOS, or run `leaf browser setup` to ask again. **Leaf: Open Browser** and `leaf browser` use Terminal Browser when it's installed. Use `leaf browser --webkit` for the built-in dev-server list and Ask Agent flow.
+
+- Simulator panes draw the live 3D phone with Kitty graphics. Rex keeps focus and handles pane shortcuts such as `ctrl+h/j/k/l`. Use `leaf sim open --overlay <id>` for the floating window (#149).
+
+- With Amber, add `-- leaf palette state: idle` to Rex’s `init.lua` so Leaf updates the palette as documents and diffs open or close (#148).
+- `[links] placement = "floating"` opens a Markdown path `cmd`-clicked in Rex in a floating pane over the window, which takes the focus. The default, `"beside"`, opens it to the right of the focused pane as before (#147).
+- In a Rex session on a remote host, **Leaf: Open Browser** and **Leaf: Open Simulator…** open in the pane, on the host, instead of saying they run on this Mac. **Leaf: Open Simulator…** is in every client's palette, so a Windows client, or a Mac with no simulators installed of its own, can open one on a Mac host. On a Mac with none installed, it says to run **Leaf: Install Simulator…** first. A Windows client's palette no longer overrides `PATH` with Mac folders. **Ask Agent About Selection** is `shift+ctrl+a` on a Windows client (#154).
+- `leaf sim open` with no device opens the only installed simulator, or asks which by number (#154).
+- A long question in the Ask dialog wraps to new lines, and the dialog grows down to show it. `alt+enter` starts a new line in the dialog. When the question is taller than the screen, the last lines show, with the cursor (#146).
+- After a pane beside the reader opens and closes, the reader draws the whole page again. Before, part of the page could stay blank until you resized the pane (#145).
+
+## 0.21.0
+
+- The iOS and Android simulator panes stay visible when you float, resize, or retile them in Rex.
+- Simulator panes give the Rex command palette and dialogs the keyboard and hide when you switch tabs or sessions. They reappear without a click when you dismiss the palette or return to the pane's tab or session.
+- On macOS, Leaf includes the Leaf Links helper. `leaf rex links on` opens Markdown paths you `cmd`-click in Rex beside the focused pane. A new preview replaces the previous one after it opens. `leaf rex links off` restores the previous default Markdown app (#142).
 
 ## 0.20.5-sysinit.1
 

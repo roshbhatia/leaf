@@ -26,11 +26,21 @@ Homebrew:
 brew install deepanshumishraa/tap/leaf
 ```
 
+<img src="site/public/windows.svg" alt="" width="14" height="14"> Windows 10 or later, in PowerShell:
+
+```powershell
+irm https://leaf.dipxsy.app/install.ps1 | iex
+```
+
+Installs a prebuilt `leaf.exe` to `%LOCALAPPDATA%\Programs\leaf` and adds that folder to your `PATH`. The download is checked against its SHA-256. `$env:LEAF_INSTALL_DIR` and `$env:LEAF_VERSION` override the location and release. leaf needs the Microsoft Visual C++ runtime, which most Windows installs have. `leaf upgrade` doesn't run on Windows yet, so run the command again to update.
+
 From source (Linux also needs `build-essential cmake pkg-config libclang-dev libasound2-dev libfontconfig1 zlib1g-dev`. On macOS, install CMake and the Xcode Command Line Tools. The iPhone Duo's hinge also needs Xcode's iOS Simulator SDK):
 
 ```sh
 cargo install leaf-reader
 ```
+
+On Windows, build from source in a Visual Studio developer prompt with the C++ workload. mupdf also needs LLVM: set `LIBCLANG_PATH` to its `bin` folder and `CC` to its `clang-cl.exe`, since its C uses initializers MSVC 14.3x rejects. mupdf 0.8.0 doesn't compile with MSVC yet (messense/mupdf-rs#284); until a release fixes it, patch in a copy that defines `max_align_t` as `f64`, as `.github/windows-setup.sh` does for the release build. `leaf sim` runs on macOS only and the 3D model viewer on macOS and Linux. `leaf browser` opens Terminal Browser when `terminal-browser` is on `PATH`, but `leaf browser setup` can't run its installer there, and the WebKit browser is macOS only. leaf keeps its data under `%USERPROFILE%\.config\leaf` and `%USERPROFILE%\.local\share\leaf`.
 
 `leaf upgrade` updates in place (Homebrew installs are left to `brew upgrade`). Shell completions are in `completions/` (fish: `leaf.fish`, zsh: `_leaf`, nushell: `leaf.nu`, PowerShell: `leaf.ps1`).
 
@@ -48,6 +58,8 @@ leaf                       # pick a recent or nearby document
 ```
 
 Supports PDF, EPUB, Markdown (GitHub extensions, wikilinks, Mermaid, LaTeX math) and MDX, reStructuredText, saved HTML, pictures, Word, PowerPoint, Excel/ODS and CSV/TSV, and plays audio files. Any other text file (source code, scripts, config, logs) opens as code, colored by its language. `--type` reads a file in a format its name doesn't show: `leaf --type md NOTES` reads a markdown file called `NOTES`, and `--type py` colors a script as Python. It takes `md`, `rst`, `html`, `txt` or a language name, and the file keeps the format when it reloads. Links to PDFs, arXiv papers and raw Markdown open as such; other pages go through Readability.
+
+Pictures opened on their own, including SVGs, start fitted to the pane. Scroll over a picture to zoom and drag it to pan. Use `alt+scroll` to pan vertically or `alt+left` and `alt+right` to pan sideways. Press `+` or `=` to zoom in, `-` to zoom out, and `0` to reset. In Rex, `cmd++` and `cmd+-` zoom the picture along with the terminal text. The same zoom keys work on Office pages shown as designed, where scrolling moves through the page.
 
 Leaf renders TeX math offline in Markdown. Use `$…$`, `\(…\)`, or GitHub's `` $`…`$ `` for inline math. Use `$$…$$`, `\[…\]`, or a `math`, `latex`, `tex`, or `katex` fence for a display equation. Try `leaf open examples/math.md`.
 
@@ -130,6 +142,14 @@ layout.
 Optional, at `$XDG_CONFIG_HOME/leaf/config.toml` (default `~/.config/leaf/config.toml`):
 
 ```toml
+[simulator]
+flat = true    # default false; draws a flat screen without downloading phone models
+stay_awake = false          # keep an Android device awake while plugged in
+turn_screen_off = false     # turn off the physical screen while mirroring
+# screen_off_timeout = 600  # temporary device screen timeout in seconds
+power_off_on_close = false  # turn the physical screen off when the pane closes
+scrcpy_args = []            # extra scrcpy server settings, for example ["max_fps=30"]
+
 [reader]
 max_width = 100   # reading column width, default 76
 max_image_rows = 60   # tallest an inline figure or equation gets, in rows, default 28
@@ -151,6 +171,9 @@ auto_refresh = true # refresh open diffs in the background, default true
 
 [outline]
 width = 40   # the outline sidebar's width when it opens, 20 through 80, default 32
+
+[links]
+placement = "floating"   # where `leaf rex links` opens a cmd-clicked Markdown path: "beside" the focused pane (default), or "floating" over the window
 
 [plan]
 jump = "top"   # where ], [ and other block jumps in leaf plan leave the block: "top" of the screen, or "nearest" (default), scrolling the least
@@ -198,6 +221,14 @@ leaf diff https://github.com/owner/repo/pull/12
 
 Side-by-side by default; `i` switches to one column. `c` comments on a line or range, `ctrl+enter` sends it to your agent, `ctrl+g` posts it to GitHub. GitLab merge requests work too (via `glab` or `GITLAB_TOKEN`). `leaf comments --json` exports saved comments.
 
+Press `/`, type text and press `enter` to search added, removed and context lines across all files, including folded ones. Search ignores case. Every match is highlighted. The current one is underlined and the footer shows its position, such as `2/5`. `n` and `N` jump to the next and previous match. `esc` clears the search and restores `n` and `N` to moving between files. With the outline open, `/` filters its entries instead.
+
+Press `e` on a line in a local diff to open it in your editor. In Rex, Herdr and tmux, the editor opens to the right of Leaf in the same tab. The diff updates as you save. Quitting the editor closes its pane. In a plain terminal, the editor takes over until you quit it.
+
+Leaf uses `$EDITOR`, then `$VISUAL`. If neither is set, Leaf looks for `vi`, then `nvim` (Notepad on Windows). If the editor is missing, Leaf shows an error and keeps the diff open. Try `EDITOR=nvim leaf diff` or `EDITOR="code --wait" leaf diff`. To bind the action to `x` instead of `e`, set `edit = "x"` under `[keys.diff]` in `config.toml`.
+
+Leaf opens the working file at the new line number, even for staged changes and revision ranges. On a removed line, it uses the replacement or a nearby surviving line in the same hunk. An empty file opens at line one. Editing is unavailable for deleted files, patch files and remote reviews.
+
 `W` toggles code line wrapping in both layouts, including in a pull request's Code tab. With wrapping off, `H` and `L` scroll sideways.
 
 Press `r` to reload a diff, or rebind it with `[keys.diff] reload`. Leaf also checks for local changes about once a second. Set `[diff] auto_refresh = false` to refresh by key only. Automatic refresh waits while you're typing a comment or selecting lines. If a file with saved line comments changes, Leaf keeps the reviewed snapshot until you clear those comments.
@@ -211,6 +242,8 @@ leaf pr owner/repo#12
 ```
 
 Tabs for summary, timeline, comments, code and checks. Merge, approve, comment, close and re-run jobs from the terminal. Needs `gh` signed in.
+
+In Rex, the tab and session picker show the open pull request's state: a spinner while checks run, an error when one fails, blocked when it conflicts with or is behind its base, and done when it's ready to merge. leaf reads the pull request again every 10 seconds, so the state follows CI.
 
 ### Forgejo
 
@@ -236,6 +269,21 @@ leaf board [file.excalidraw]
 An Excalidraw-compatible board in the terminal. `@` asks your agent, which draws by editing the file; its changes appear live. `E` exports SVG and PNG. In Rex, **Leaf: Open Whiteboard** in the command palette starts one in the pane's folder.
 
 If the file changes on disk while you edit, leaf keeps that file and switches to a separate `.excalidraw` draft beside it. The footer names the draft, and leaf prints its path when you quit. If the draft can't be written, make the board's folder writable and press `q` to retry and quit.
+
+## Design canvas
+
+```sh
+leaf design new hero.leaf     # tokens and two starter artboards
+leaf design hero.leaf         # open the canvas (macOS)
+```
+
+Your agent writes designs as `.leaf` files: plain HTML and CSS, with design tokens in `<style data-leaf-tokens>` and each screen in a `<leaf-artboard id="…" width="…">`. Artboards with the same `group` sit in one row, so several takes line up side by side. `leaf design` opens them on a canvas pane, beside the agent when the agent runs it. The canvas reloads when the file changes.
+
+Scroll to zoom at the pointer, drag to pan, `+` and `-` to zoom, `0` to fit everything and `]` to step through artboards. Click a layer to inspect its size, spacing, colors and the tokens behind them; `i` shows its CSS rules. `esc` selects the parent, `enter` the first child and `tab` the next sibling. `c` opens a comment box on the selected layer: `enter` saves, `alt+enter` starts a new line and `esc` cancels. `S` sends every new comment to the agent in one message, with each layer's selector, HTML and styles. `?` lists every key.
+
+The title, zoom, layer details, comment box and messages are terminal text, in your terminal's font and theme. The canvas is see-through: the terminal's own background shows behind the artboards.
+
+`leaf design check` lists artboards, tokens and problems, `leaf design tree` outlines an artboard's layers, `leaf design comments` prints the comments, and `leaf design shot` saves artboards as PNG (macOS). Scripts in a design don't run.
 
 ## Choose an agent for questions
 
@@ -282,11 +330,21 @@ A terminal integration opening a reader can set `LEAF_AGENT_PANE` to the origina
 leaf rex install
 ```
 
-Adds Leaf to Rex's command palette (`cmd+shift+p`): open documents, review diffs, browse PRs, pick an agent and control reading aloud. Remote sessions work too.
+Adds Leaf to Rex's command palette (`cmd+shift+p`, or `ctrl+shift+p` on Windows): open documents, review diffs, browse PRs, pick an agent and control reading aloud. Remote sessions work too. On Windows the plugin goes in `%AppData%\rex`, beside Rex's `init.lua`.
 
-**Open Browser** (or `leaf browser [url]`) opens a WebKit browser in a pane, macOS 13+. Its start page lists local dev servers. The browser runs off screen and the terminal draws it with Kitty graphics, bar, dialogs and all, so the pane is the browser: it shows on iPhone and iPad in Rex too, and stays put through Mission Control and session switches. Only rows of the pane the terminal hasn't seen are sent, so a scroll sends the rows that come into view. It also works in Ghostty, kitty and WezTerm, outside tmux.
+**In a session on a remote host,** **Open Browser** and **Open Simulator…** run on the host and show in your pane, since the terminal draws them. The simulator's host must be a Mac. Run `leaf sim install` for 3D phone models or use flat mode. **Open Simulator…** there lists no devices in the palette: leaf asks in the pane, by number, when the host has more than one simulator. Run `leaf sim open` on the host to do the same by hand. A client that isn't a Mac still offers **Open Simulator…** for such sessions. On a Windows client, **Ask Agent About Selection** is `shift+ctrl+a`; `ask_key` in `setup` changes it.
 
-Click, scroll, type and paste as in Safari. The browser's `cmd` shortcuts work when the terminal passes `cmd` on: `cmd+l` address, `cmd+r` reload, `cmd+[` and `cmd+]` back and forward, `cmd+f` find, `cmd+=`, `cmd+-` and `cmd+0` zoom, `shift+cmd+c` point, `cmd+w` close. For the `cmd` keys a terminal keeps for itself, and terminals that don't report `cmd`:
+**Markdown links.** Leaf includes the Leaf Links helper app for macOS 13 or later. Leaf prepares it during install or update, or on first use after a Homebrew or Cargo install. Run `leaf rex links on` to make it the default Markdown app and open Markdown paths you `cmd`-click in Rex beside the focused pane in the current local session. The next successful preview replaces the previous one. macOS may ask for permission to let Leaf Links read the active Rex session. Files open in the previous Markdown app when Rex isn't in front or Leaf can't open a preview. `leaf rex links off` restores the previous default if Leaf Links is still the default. With `[links] placement = "floating"` in the configuration, the preview opens in a floating pane over the window and takes the focus. `q` closes it, and Rex's **Float Pane** (`alt+cmd+enter`) docks it into the layout.
+
+**Open Browser** (or `leaf browser [url]`) launches [Terminal Browser](https://terminal-browser.com/) when it's installed. The Rex action opens it beside the focused pane. From the shell, Leaf opens it in the current pane. Terminal Browser has Chromium tabs, DevTools and page actions through `terminal-browser action`.
+
+Leaf offers to install Terminal Browser after an interactive install or upgrade. If you decline, Leaf remembers your choice and shows `leaf browser setup` so you can ask again. When Terminal Browser is installed, Leaf skips the prompt and shows `leaf browser` to open it. If the installer can't ask, Leaf offers on the first interactive browser launch.
+
+In a Rex pane opened by `leaf browser`, press `ctrl+g`, click the React Grab icon, or choose **Send to agent** from the page menu. Hover to see the outline, then select an element. Leaf opens a question box at the bottom of the browser pane. Press Enter to send the question and element context to the agent chosen under **Leaf: Choose Agent…**, or Esc to cancel.
+
+On macOS 13+, `leaf browser --webkit [url]` opens Leaf's built-in browser. Leaf also uses WebKit when Terminal Browser is missing. Its start page lists local dev servers. The browser runs off screen and the terminal draws it with Kitty graphics, bar, dialogs and all. It shows on iPhone and iPad in Rex too, and stays put through Mission Control and session switches. Only rows of the pane the terminal hasn't seen are sent, so a scroll sends the rows that come into view. It also works in Ghostty, kitty and WezTerm, outside tmux.
+
+In WebKit, click, scroll, type and paste as in Safari. Its `cmd` shortcuts work when the terminal passes `cmd` on: `cmd+l` address, `cmd+r` reload, `cmd+[` and `cmd+]` back and forward, `cmd+f` find, `cmd+=`, `cmd+-` and `cmd+0` zoom, `shift+cmd+c` point, `cmd+w` close. For the `cmd` keys a terminal keeps for itself, and terminals that don't report `cmd`:
 
 | Key | Does |
 | --- | --- |
@@ -305,14 +363,17 @@ To point at UI, press `alt+p` (or the pointer button in the bar), click elements
 
 `leaf browser --overlay [url]` opens the earlier browser instead: a native window floating over the Rex pane, on the Mac only. **Minimal Address Bar** in the palette hides its address strip.
 
-A blank browser pane? Run it with a log and attach the file to an issue: `LEAF_BROWSER_LOG=/tmp/leaf-browser.log leaf browser https://example.com`. The log records what leaf found out about the terminal, the size it asked for, how the page was captured, and which frames were sent and drawn. Runs are appended to the same file.
+A blank WebKit pane? Run it with a log and attach the file to an issue. Use `LEAF_BROWSER_LOG=/tmp/leaf-browser.log leaf browser --webkit https://example.com`. The log records what Leaf found out about the terminal, the size it asked for, how the page was captured, and which frames were sent and drawn. Runs are appended to the same file.
 
-**Open Simulator…** in Rex asks for iOS or Android, then opens one of that platform's installed simulators on a 3D phone in a pane on macOS 13 or later. A sole device opens directly. If several are installed, choose one from the picker, which lists running devices first. A failed launch leaves its error in the pane. Scroll, pinch, or press `cmd+=` and `cmd+-` to zoom the phone. Hold Option while scrolling to rotate it. Run `leaf sim install` or pick **Install Simulator…** in Rex, then choose **iPhone (iOS)** or **Android** to download that platform's models and enable the pane. For scripts, use `leaf sim install --platform ios --yes` or `leaf sim install --platform android --yes`.
+**Open Simulator…** in Rex asks for iOS or Android, then opens one of that platform's installed simulators on a 3D phone in a pane on macOS 13 or later. A sole device opens directly. If several are installed, choose one from the picker, which lists running devices first. A failed launch leaves its error in the pane. Scroll or press `cmd+=` and `cmd+-` to zoom the phone. The floating window also supports pinch-to-zoom. Hold Option while scrolling to rotate it. Run `leaf sim install` or pick **Install Simulator…** in Rex, then choose **iPhone (iOS)** or **Android** to download that platform's models and enable the pane. For scripts, use `leaf sim install --platform ios --yes` or `leaf sim install --platform android --yes`. Use `leaf sim open --2d` (also `--flat`) or set `[simulator] flat = true` to open a flat screen without downloading models. Set `[simulator] enabled = true` to enable the Rex palette entry without running the installer. The Duo stays on its cover screen in flat mode.
+
+On a Mac with scrcpy installed, Leaf uses it to mirror connected Android devices. Pass `--stay-awake`, `--turn-screen-off`, `--screen-off-timeout <seconds>`, `--power-off-on-close`, or `--scrcpy-arg <key=value>` to `leaf sim open`. These options apply when the pane uses scrcpy. Leaf keeps control of the server settings that its connection depends on.
+
 
 - **iOS** uses Xcode and lists the iPhone Duo, iPhone 18 Pro Max and iPhone 17 Pro Max. Press `cmd+f` to fold or open the Duo.
 - **Android** uses Android Emulator and SDK Platform-Tools. Install both in Android Studio's SDK Manager and create a phone in Device Manager. Set `ANDROID_HOME` if your SDK is outside `~/Library/Android/sdk` and its tools are outside your PATH. Leaf draws the emulator on a Galaxy S26 Ultra. Leaf streams the display from the emulator's local gRPC service, which it turns on with a token when it starts the emulator. Leaf uses ADB screen capture at a few frames a second if gRPC is unavailable or Android can't hide its own rounded corners from the stream. ADB handles input on both.
 
-Run `leaf sim list` to find a device ID, then `leaf sim open <id>` in a Rex pane. Android IDs start with `android-`. Leaf starts an Android emulator without a separate window. Closing the pane stops the emulator, including one that was already running.
+Run `leaf sim list` to find a device ID, then `leaf sim open <id>` in a Rex pane. Leaf draws the phone in the terminal with Kitty graphics, so Rex keeps focus and handles its pane shortcuts. Large panes scale the live picture to keep it responsive. Use `leaf sim open --overlay <id>` for the floating window. Android IDs start with `android-`. Leaf starts an Android emulator without a separate window. Closing the pane stops the emulator, including one that was already running.
 
 Agents use `leaf sim snapshot` to read accessibility elements and `leaf sim tap @e3`, `fill`, `scroll`, `wait` and `launch` to drive either platform. The same commands also work on a booted device outside Rex. See `leaf sim help` and the `leaf-sim` skill.
 
@@ -327,6 +388,8 @@ The bundled Assimp importer reads GLB, glTF, FBX, OBJ, STL, PLY, 3MF, and [other
 With [Amber](https://github.com/rawnly/amber) installed, add Leaf to your Rex config instead:
 
 ```lua
+-- leaf palette state: idle
+
 local amber = dofile(os.getenv("HOME") .. "/.local/share/rex/amber/amber.lua")
 
 amber.setup({
@@ -342,6 +405,8 @@ amber.setup({
 ```
 
 Run `amber install`: it clones the plugin, installs the matching `leaf` command and reloads Rex. `amber update` keeps both in step. Loading the config alone does not install.
+
+Add `-- leaf palette state: idle` at the top of your Rex `init.lua` if you already use Amber with Leaf. Leaf updates that comment and reloads Rex as documents and diffs open or close. Ask Agent About Selection appears while a document or diff is open, and reading actions appear while a document is open.
 
 - Already ran `leaf rex install`? Run `leaf rex uninstall` first, or the palette lists Leaf twice.
 - Installed leaf with Homebrew? Leave out `build` and update it with `brew upgrade`.

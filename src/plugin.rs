@@ -35,8 +35,18 @@ pub fn install() -> Result<String, String> {
         return Err(error);
     }
     let reloaded = spinner::step("Reloading Rex", |_| rex(&["config", "reload"])).is_ok();
+    #[cfg(not(windows))]
+    let (palette_key, mac_only) = (
+        "cmd+shift+p",
+        "  Leaf: Open Browser opens Terminal Browser in a pane beside you, with built-in WebKit on macOS if it isn't installed.\n  Leaf: Minimal Address Bar hides Leaf's WebKit address bar until the pointer is at the top of the page.\n  Leaf: Open Simulator… opens an installed iPhone simulator on a 3D iPhone beside you (needs Xcode).",
+    );
+    #[cfg(windows)]
+    let (palette_key, mac_only) = (
+        "ctrl+shift+p",
+        "  Leaf: Open Browser and Leaf: Open Simulator… work in a session on a Mac host, which draws them in the pane.",
+    );
     Ok(format!(
-        "Leaf is in Rex's command palette{}. Press cmd+shift+p and type Leaf.\n  Leaf: Open Browser opens a WebKit browser in a pane beside you (on this Mac, macOS 13 or later).\n  Leaf: Minimal Address Bar hides that bar until the pointer is at the top of the page.\n  Leaf: Open Simulator… opens an installed iPhone simulator on a 3D iPhone beside you (needs Xcode).\n  Leaf: Open Document… browses for a file, like Go to Directory, and reads it beside you.\n  Leaf: Open Whiteboard starts a new whiteboard in the pane's folder.\n  Leaf: Review Diff, Review Staged Changes and Review This Branch open the diff viewer.\n  Leaf: Pull Requests & Issues lists the pull requests and issues that concern you, newest first.\n  Leaf: Choose Agent… picks the installed agent that questions go to.\nWhile a document is open, the palette also offers Ask Agent About Selection, Read Aloud,\nChange Voice… and the other reading actions.\nIn a session on a remote host, leaf is installed there with cargo the first time.",
+        "Leaf is in Rex's command palette{}. Press {palette_key} and type Leaf.\n{mac_only}\n  Leaf: Open Document… browses for a file, like Go to Directory, and reads it beside you.\n  Leaf: Open Whiteboard starts a new whiteboard in the pane's folder.\n  Leaf: Review Diff, Review Staged Changes and Review This Branch open the diff viewer.\n  Leaf: Pull Requests & Issues lists the pull requests and issues that concern you, newest first.\n  Leaf: Choose Agent… picks the installed agent that questions go to.\nWhile a document is open, the palette also offers Ask Agent About Selection, Read Aloud,\nChange Voice… and the other reading actions.\nIn a session on a remote host, leaf is installed there with cargo the first time.",
         if reloaded {
             ""
         } else {
@@ -165,9 +175,15 @@ pub fn uninstall() -> Result<String, String> {
     Ok("Removed Leaf from the command palette.".into())
 }
 
+/// Rex's init.lua, where `rex config` says it reads it: REX_CONFIG, else
+/// `%AppData%\rex` on Windows and `$XDG_CONFIG_HOME/rex` or `~/.config/rex` elsewhere.
 fn config_path() -> PathBuf {
     if let Some(path) = std::env::var_os("REX_CONFIG").filter(|path| !path.is_empty()) {
         return PathBuf::from(path);
+    }
+    #[cfg(windows)]
+    if let Some(app_data) = std::env::var_os("APPDATA").filter(|path| !path.is_empty()) {
+        return PathBuf::from(app_data).join("rex").join("init.lua");
     }
     if let Some(home) = std::env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty()) {
         return PathBuf::from(home).join("rex").join("init.lua");
@@ -211,14 +227,15 @@ pub(crate) fn fnv1a_continue(hash: u64, bytes: &[u8]) -> u64 {
 
 /// The line in the managed block that names what leaf shows, such as `document diff`.
 const OPEN: &str = "-- open: ";
+/// The opt-in comment for configs that load Leaf through Amber.
+const PALETTE_STATE: &str = "-- leaf palette state: ";
 /// The line in the managed block naming the plugin's version.
 const PLUGIN: &str = "-- plugin: ";
 
-/// `content` with the managed block's open line saying `open`; unchanged
-/// when there's no managed block.
+/// Updates the managed block's open line or the opt-in palette state comment.
 pub fn with_open(content: &str, open: &str) -> String {
     let Some(start) = content.find(BEGIN) else {
-        return content.to_owned();
+        return with_palette_state(content, open);
     };
     let Some(end_at) = content[start..].find(END) else {
         return content.to_owned();
@@ -236,11 +253,26 @@ pub fn with_open(content: &str, open: &str) -> String {
     )
 }
 
+fn with_palette_state(content: &str, open: &str) -> String {
+    let mut offset = 0;
+    for line in content.split_inclusive('\n') {
+        if let Some(value) = line.strip_prefix(PALETTE_STATE) {
+            let start = offset + PALETTE_STATE.len();
+            let end = start + value.trim_end_matches(['\r', '\n']).len();
+            let mut updated = content.to_owned();
+            updated.replace_range(start..end, open);
+            return updated;
+        }
+        offset += line.len();
+    }
+    content.to_owned()
+}
+
 /// Tells Rex's apps what leaf shows, so the palette offers the right actions.
 ///
 /// The Rex app refetches its actions after a config reload only when
-/// init.lua changed, so the managed block carries a line naming what's open.
-/// Rewriting it and reloading updates the palette without a reload notice.
+/// init.lua changed. Rewriting the state comment and reloading updates the
+/// palette without a reload notice.
 pub fn note_open(open: &str) -> Result<(), String> {
     let config = config_path();
     let previous = fs::read_to_string(&config)
@@ -249,7 +281,8 @@ pub fn note_open(open: &str) -> Result<(), String> {
     if next == previous {
         return Ok(());
     }
-    write_if_changed(&config, &next)?;
+    crate::config::atomic_write(&config, &next)
+        .map_err(|e| format!("couldn't write {}: {e}", config.display()))?;
     rex(&["config", "reload"])
 }
 
@@ -324,6 +357,39 @@ mod tests {
         assert!(open.starts_with("rex.bind") && open.ends_with("-- after\n"));
         assert_eq!(with_open(&open, "idle"), config);
         assert_eq!(with_open("no block here\n", "diff"), "no block here\n");
+    }
+
+    #[test]
+    fn the_palette_state_comment_can_opt_in_without_a_managed_block() {
+        let config = "local amber = load_amber()\r\n-- leaf palette state: idle\r\namber.setup({})";
+        let open = with_open(config, "document classic");
+        assert_eq!(
+            open,
+            "local amber = load_amber()\r\n-- leaf palette state: document classic\r\namber.setup({})"
+        );
+        assert_eq!(with_open(&open, "document classic"), open);
+        assert_eq!(with_open(&open, "idle"), config);
+        assert_eq!(
+            with_open("-- leaf palette state: idle", "diff"),
+            "-- leaf palette state: diff"
+        );
+    }
+
+    #[test]
+    fn similar_text_cannot_opt_in_to_palette_updates() {
+        let config = "local example = '-- leaf palette state: idle'\n-- open: idle\n";
+        assert_eq!(with_open(config, "document"), config);
+    }
+
+    #[test]
+    fn the_managed_block_takes_precedence_over_the_palette_state_comment() {
+        let comment = "-- leaf palette state: idle\n";
+        let block = loader(Path::new("/p/init.lua"), Path::new("/bin/leaf"));
+        let config = format!("{comment}{block}");
+        assert_eq!(
+            with_open(&config, "diff"),
+            format!("{comment}{}", with_open(&block, "diff"))
+        );
     }
 
     #[test]

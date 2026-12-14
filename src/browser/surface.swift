@@ -69,44 +69,6 @@ enum HelperLog {
     }
 }
 
-/// What goes to leaf, framed, from one queue so messages never interleave.
-final class LeafOutput {
-    let queue = DispatchQueue(label: "leaf.surface.output")
-
-    /// Queues a message; `written` runs on the queue once it's out.
-    func send(kind: UInt8, _ body: Data, written: (() -> Void)? = nil) {
-        var header = Data([kind])
-        var length = UInt32(body.count).littleEndian
-        header.append(Data(bytes: &length, count: 4))
-        queue.async {
-            do {
-                // Keep frame-sized payloads out of a second concatenated
-                // allocation. At Retina terminal sizes that temporary can
-                // be tens of megabytes per capture.
-                try FileHandle.standardOutput.write(contentsOf: header)
-                try FileHandle.standardOutput.write(contentsOf: body)
-            } catch {
-                // leaf is gone, and with it the pane.
-                exit(0)
-            }
-            written?()
-        }
-    }
-
-    /// Sends one JSON object; false when it can't be encoded.
-    func tell(_ object: [String: Any]) -> Bool {
-        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
-        send(kind: UInt8(ascii: "J"), data)
-        return true
-    }
-
-    /// Tells leaf the person closed the browser, then quits once that's out.
-    func close() {
-        _ = tell(["closed": [String: Any]()])
-        queue.async { exit(0) }
-    }
-}
-
 final class Surface: NSObject {
     let browser: Browser
     let output: LeafOutput
@@ -165,6 +127,11 @@ final class Surface: NSObject {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
+        // Frames are copied from the window server's buffer without color
+        // conversion, and terminals show them as sRGB. In the display's own
+        // space (Display P3 on most Macs) every color would shift, and the
+        // design canvas wouldn't match the terminal's background.
+        window.colorSpace = .sRGB
         // On every space, so switching spaces never takes its picture away.
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         window.contentView = container
@@ -188,7 +155,10 @@ final class Surface: NSObject {
         browser.web.configuration.userContentController.addUserScript(
             WKUserScript(source: Surface.videoScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         browser.onContextMenu = { [weak self] menu in self?.showMenu(menu) }
-        if let dark = ProcessInfo.processInfo.environment["LEAF_BROWSER_DARK"] {
+        // A design pane gets the terminal's theme as `LEAF_TERMINAL_DARK`,
+        // since it takes no browser keys (see `run_helper`).
+        let environment = ProcessInfo.processInfo.environment
+        if let dark = environment["LEAF_BROWSER_DARK"] ?? (Browser.design ? environment["LEAF_TERMINAL_DARK"] : nil) {
             NSApp.appearance = NSAppearance(named: dark == "1" ? .darkAqua : .aqua)
             browser.applyAppearance()
         }
@@ -611,7 +581,10 @@ final class Surface: NSObject {
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         var data = Data(count: width * height * 4)
         let drawn: Bool = data.withUnsafeMutableBytes { buffer in
-            let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+            // The design canvas is see-through, so its frames keep alpha;
+            // leaf reads a skipped alpha byte as clear.
+            let alpha: CGImageAlphaInfo = Browser.design ? .premultipliedFirst : .noneSkipFirst
+            let info = CGBitmapInfo.byteOrder32Little.rawValue | alpha.rawValue
             guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
                                           bytesPerRow: width * 4, space: space, bitmapInfo: info) else { return false }
             context.scaleBy(x: CGFloat(width) / size.width, y: CGFloat(height) / size.height)

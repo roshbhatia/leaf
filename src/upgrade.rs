@@ -225,6 +225,20 @@ pub fn run(check_only: bool) -> Result<Outcome, UpgradeFailed> {
     spinner::step(&format!("Installing to {}", exe.display()), |_| {
         install(&archive, &exe, newest)
     })?;
+    if !Command::new(&exe)
+        .arg("version")
+        .env("LEAF_PREPARE_REX_LINKS", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+        && cfg!(target_os = "macos")
+    {
+        eprintln!(
+            "leaf: Leaf Links setup failed. Retry with: LEAF_PREPARE_REX_LINKS=1 {} version",
+            crate::hook::shell_quote(&exe)
+        );
+    }
     Ok(Outcome::Upgraded {
         from: current,
         to: newest,
@@ -391,11 +405,13 @@ fn unpack_and_swap(
 /// Makes the staged binary executable and runs it, so one that can't run
 /// here (wrong architecture, too old a glibc) is never installed.
 fn prepare(staged: &Path, version: Version) -> Result<(), UpgradeFailed> {
-    use std::os::unix::fs::PermissionsExt;
-
     let broken = |cause: String| UpgradeFailed::Broken { version, cause };
-    std::fs::set_permissions(staged, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| broken(e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(staged, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| broken(e.to_string()))?;
+    }
     let output = Command::new(staged)
         .arg("version")
         .stdin(Stdio::null())

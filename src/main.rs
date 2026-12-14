@@ -12,6 +12,8 @@ mod boardkeys;
 mod boardsvg;
 mod boardview;
 mod browser;
+mod browser_agent;
+mod browser_setup;
 mod browserkeys;
 mod browserlog;
 mod browserview;
@@ -22,7 +24,12 @@ mod config;
 mod csvfile;
 mod database;
 mod dbkeys;
+mod design;
+mod designchrome;
+mod designnotes;
+mod designview;
 mod diff;
+mod diffedit;
 mod diffkeys;
 mod diffreview;
 mod diffview;
@@ -47,6 +54,7 @@ mod hue;
 mod keymap;
 mod kitty;
 mod linediff;
+mod links;
 mod look;
 mod margin;
 mod markdown;
@@ -82,6 +90,7 @@ mod prefs;
 mod prkeys;
 mod prmedia;
 mod progress;
+mod prstatus;
 mod prview;
 mod readerfont;
 mod readerkeys;
@@ -118,6 +127,7 @@ mod stroke;
 mod syntax;
 mod tempo;
 mod text;
+mod textbox;
 mod theme;
 mod translate;
 mod typeset;
@@ -148,16 +158,20 @@ macro_rules! usage {
        leaf diff [options] [path | revision | pull request or merge request url]
        leaf pr [number | owner/repo#number | url]   browse your queue or the current repository; a link opens a pull request or issue
        leaf play <file | link | words>   play an audio file, a song from YouTube, YouTube Music, SoundCloud, Bandcamp or a Spotify link, or the best match for the words
-       leaf browser [--overlay] [URL]   open a WebKit browser drawn in this terminal, on macOS (--overlay: a window over the Rex pane)
-       leaf browser bar [minimal | full | toggle]   hide the overlay's address bar until the pointer is at the top
+       leaf browser [--webkit | --overlay] [URL]   open Terminal Browser, with built-in WebKit modes on macOS
+       leaf browser setup     offer to install Terminal Browser
+       leaf browser bar [minimal | full | toggle]   set the built-in WebKit browser's address bar mode
 ", $sim, "       leaf plan [--wait | --print] <plan.md>   review a plan block by block and send the verdict
        leaf review [--wait | --print] [diff options] [source]   review changes file by file and send the verdict
        leaf agent setup [--yes] [--dry-run]   set up agents, skills and plan review hooks
+       leaf design <file.leaf>   show an HTML/CSS design on a canvas, inspect layers and comment for the agent, on macOS
+       leaf design new | check | tree | comments <file.leaf>   start, check, outline or print a design's comments
        leaf board [file.excalidraw]   draw on a whiteboard with the agent (default: a new board-<words>.excalidraw here)
        leaf board <file.excalidraw> --export <out.png | out.svg>   save the board as a picture
        leaf comments [--json]
        leaf ask --title <name> [--question <text>]   (selection on stdin)
        leaf rex install | uninstall   add leaf to Rex's command palette
+       leaf rex links on | off  open Markdown cmd-clicked in Rex in a Leaf pane beside, on macOS
        leaf voice [name]        show or set the voice that reads aloud
        leaf voices              pick a voice from every voice there is
        leaf font list           list installed reader fonts
@@ -180,8 +194,8 @@ Diff options:
   --patch <file>     a .diff or .patch file
   --inline           one column, removed lines above added ones (i switches)
 
-Diff keys: j/k move, V visual, c comment, m comments, f files, t/T outline, y copy, o other
-side, i split/inline, W wrap, r reload, ? keys, q quit
+Diff keys: j/k move, e edit local line, V visual, c comment, m comments, / find (n/N next/previous),
+f files, t/T outline, y copy, o other side, i split/inline, W wrap, r reload, ? keys, q quit
 
 Pull request keys: tab summary/timeline, 3 code, m merge, x close/reopen, r ready/draft,
 a approve, c comment, ] [ pick a comment, enter reply, o browser, y copy, R reload,
@@ -564,8 +578,36 @@ fn board_command(path: &Path) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // leaf keeps its config and data under HOME. Windows sets USERPROFILE
+    // instead, and a shell such as PowerShell leaves HOME unset, which would
+    // put them in whatever folder leaf started in.
+    #[cfg(windows)]
+    if std::env::var_os("HOME").is_none_or(|home| home.is_empty())
+        && let Some(profile) = std::env::var_os("USERPROFILE").filter(|p| !p.is_empty())
+    {
+        // SAFETY: nothing else runs yet; leaf starts its threads later.
+        unsafe { std::env::set_var("HOME", profile) };
+    }
     memory::without_large_cache();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [mode, draft, browser_pane] = args.as_slice()
+        && mode == "--browser-question"
+    {
+        return browser_agent::compose(Path::new(draft), browser_pane);
+    }
+    #[cfg(target_os = "macos")]
+    if let [mode, path, signal] = args.as_slice()
+        && mode == "--rex-link-preview"
+    {
+        let signal = Path::new(signal);
+        let result = open_with_ready(
+            path,
+            Some(format::Format::Markdown),
+            Some(signal.join("ready")),
+        );
+        let _ = std::fs::create_dir(signal.join("finished"));
+        return result;
+    }
     #[cfg(target_os = "linux")]
     if let [mode, path, terminal] = args.as_slice()
         && mode == "--model-render-helper"
@@ -587,6 +629,14 @@ fn main() -> ExitCode {
     if !installing {
         let _ = plugin::refresh();
         skills::refresh();
+    }
+    #[cfg(target_os = "macos")]
+    if !matches!(
+        args.first().map(String::as_str),
+        Some("version" | "--version" | "-V" | "upgrade" | "update")
+    ) && !matches!(args.as_slice(), [rex, links, ..] if matches!(rex.as_str(), "rex" | "plugin") && links == "links")
+    {
+        let _ = links::prepare(false);
     }
     let Some((command, rest)) = args.split_first() else {
         if std::io::stdout().is_terminal() {
@@ -624,6 +674,13 @@ fn main() -> ExitCode {
         "font" => readerfont::command(rest),
         #[cfg(target_os = "macos")]
         "sim" | "simulator" => simulator::run(rest),
+        #[cfg(windows)]
+        "sim" | "simulator" => {
+            eprintln!(
+                "leaf: `leaf sim` runs on macOS only, where Xcode's simulators are. In Rex, open a session on a Mac host and use Leaf: Open Simulator… there."
+            );
+            ExitCode::from(1)
+        }
         "voices" => match rest {
             [] => voices_command(None),
             [flag, block] if flag == "--reader" => voices_command(Some(block)),
@@ -636,6 +693,7 @@ fn main() -> ExitCode {
         "agents" => agents_command(rest),
         "plan" => margin::plan_command(rest),
         "review" => margin::review_command(rest),
+        "design" => designview::command(rest),
         "agent" => hook::agent_command(rest),
         "hook" | "hooks" => hook::command(rest),
         "skills" | "skill" => {
@@ -697,6 +755,19 @@ fn main() -> ExitCode {
         }
         "rex" | "plugin" => plugin_command(rest),
         "version" | "--version" | "-V" => {
+            // Older macOS upgraders already run this hook on the new binary.
+            let prepare_links =
+                std::env::var_os("LEAF_PREPARE_REX_LINKS").is_some_and(|value| value == "1");
+            if prepare_links
+                || std::env::var_os("LEAF_OFFER_TERMINAL_BROWSER").is_some_and(|value| value == "1")
+            {
+                browser_setup::post_install();
+            }
+            #[cfg(target_os = "macos")]
+            if prepare_links && let Err(error) = links::prepare(true) {
+                eprintln!("leaf: {error}");
+                return ExitCode::FAILURE;
+            }
             println!("leaf {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
@@ -1089,6 +1160,14 @@ fn typed_open_command(args: &[String]) -> ExitCode {
 /// Reads `first`, in `format` when `--type` named one. Documents reached
 /// from it (links, neighbouring pictures) go by their own extensions.
 fn open(first: &str, format: Option<format::Format>) -> ExitCode {
+    open_with_ready(first, format, None)
+}
+
+fn open_with_ready(
+    first: &str,
+    format: Option<format::Format>,
+    mut ready: Option<PathBuf>,
+) -> ExitCode {
     let mut format = format;
     let config = match config::load() {
         Ok(config) => config,
@@ -1216,6 +1295,9 @@ fn open(first: &str, format: Option<format::Format>) -> ExitCode {
         options.watch = watch;
         options.start_viewport = viewport;
         options.start_notice = notice;
+        if let Some(ready) = ready.take() {
+            options.on_first_draw = Some(Box::new(move || std::fs::create_dir(ready)));
+        }
         let result = viewer::run(doc, options, &mut history);
         if let Some(message) = failure.borrow().as_ref() {
             eprintln!("leaf: {message}");
@@ -1496,6 +1578,9 @@ fn plugin_command(args: &[String]) -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        // leaf rex links on|off: a Markdown path cmd-clicked in Rex opens
+        // beside the focused pane.
+        Some("links") => links::command(&args[1..]),
         Some("install") => match plugin::install() {
             Ok(message) => {
                 println!("{message}");
@@ -1521,7 +1606,9 @@ fn plugin_command(args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some(other) => {
-            eprintln!("leaf: unknown command {other}. Use leaf rex install or leaf rex uninstall.");
+            eprintln!(
+                "leaf: unknown command {other}. Use leaf rex install, leaf rex uninstall or leaf rex links on."
+            );
             ExitCode::from(2)
         }
     }

@@ -190,6 +190,10 @@ pub trait Source {
     fn is_page(&self, _id: &str) -> bool {
         false
     }
+    /// Whether this document is a single picture opened on its own.
+    fn is_picture(&self) -> bool {
+        false
+    }
     /// An image drawn in `ink` on a transparent `paper`, at most `width` pixels wide.
     fn draw(&self, _id: &str, _width: u32, _ink: Rgb, _paper: Rgb) -> Option<RgbaImage> {
         None
@@ -394,7 +398,8 @@ mod tests {
         );
 
         std::fs::copy(sample, &path).unwrap();
-        let file = std::fs::File::open(&path).unwrap();
+        // Windows sets a file's times only through a handle that can write.
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(42))
             .unwrap();
         for _ in 0..2 {

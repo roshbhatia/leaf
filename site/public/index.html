@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>leaf | Terminal PDF and Markdown Reader &amp; Git Review</title>
-<meta name="description" content="Read PDFs, Markdown, EPUBs and web articles in your terminal. Review Git diffs, GitHub pull requests and AI coding agent plans with leaf on macOS and Linux.">
+<meta name="description" content="Read PDFs, Markdown, EPUBs and web articles in your terminal. Review Git diffs, GitHub pull requests and AI coding agent plans with leaf on macOS, Linux and Windows.">
 <meta name="robots" content="max-image-preview:large">
 <link rel="canonical" href="https://leaf.dipxsy.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="leaf">
 <meta property="og:url" content="https://leaf.dipxsy.app/">
 <meta property="og:title" content="leaf | Terminal PDF and Markdown Reader &amp; Git Review">
-<meta property="og:description" content="Read PDFs, Markdown, EPUBs and web articles in your terminal. Review Git diffs, GitHub pull requests and AI coding agent plans with leaf on macOS and Linux.">
+<meta property="og:description" content="Read PDFs, Markdown, EPUBs and web articles in your terminal. Review Git diffs, GitHub pull requests and AI coding agent plans with leaf on macOS, Linux and Windows.">
 <meta property="og:image" content="https://leaf.dipxsy.app/shots/read.webp">
 <meta property="og:image:type" content="image/webp">
 <meta property="og:image:width" content="1600">
@@ -36,7 +36,7 @@
       "name": "leaf",
       "alternateName": "leaf-reader",
       "url": "https://leaf.dipxsy.app/",
-      "description": "An open-source terminal PDF and Markdown reader for macOS and Linux with Git diff, pull request and coding agent plan review.",
+      "description": "An open-source terminal PDF and Markdown reader for macOS, Linux and Windows with Git diff, pull request and coding agent plan review.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS, Linux",
       "isAccessibleForFree": true,
@@ -186,7 +186,7 @@
   a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   code { font: .9em var(--mono); letter-spacing: 0; }
 
-  .page { max-width: 1120px; margin: 0 auto; }
+  .page { position: relative; max-width: 1120px; margin: 0 auto; }
   .card { background: linear-gradient(180deg, var(--surface), var(--surface-2)); box-shadow: var(--raise); border-radius: 18px; }
 
   /* Nav: a floating bar, rounded-xl rather than a pill. */
@@ -269,6 +269,10 @@
     transition: transform .2s var(--ease);
   }
   .gh-stars:hover { transform: translateY(-1px); }
+  @media (max-width: 389px) {
+    nav { gap: 0; }
+    nav .name, nav .opt, nav .opt.heart, .gh-stars { padding-inline: clamp(4px, 12vw - 34px, 10px); }
+  }
   .gh-logo { width: 15px; height: 15px; flex: none; }
   .gh-count { position: relative; display: inline-flex; align-items: center; gap: .35rem; font-variant-numeric: tabular-nums; }
   .gh-particles { position: relative; display: inline-grid; width: 14px; height: 14px; }
@@ -278,6 +282,21 @@
   @keyframes gh-spark {
     from { transform: translate(0, 0) scale(.9); opacity: 1; }
     to { transform: translate(var(--x), var(--y)) scale(.3); opacity: 0; }
+  }
+
+  .site-analytics {
+    position: absolute; top: 12px; right: 0;
+    display: flex; align-items: center; gap: 6px; min-height: 24px;
+    font-size: 12.5px; color: var(--muted); transition: color .2s var(--ease);
+  }
+  .site-analytics:hover { color: var(--ink); }
+  .site-analytics span {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 14px; font-weight: 600; letter-spacing: -.035em; color: var(--ink);
+  }
+  .site-analytics svg { height: .8em; width: auto; }
+  @media (max-width: 1000px) {
+    .site-analytics { top: auto; left: 0; width: fit-content; margin: 12px auto 0; }
   }
 
   /* Hero */
@@ -388,6 +407,13 @@
   .via button[aria-selected="true"] { color: var(--ink); background: var(--surface); box-shadow: 0 0 0 1px rgba(var(--tint), .06), 0 1px 2px rgba(17, 17, 26, .08), 0 2px 6px -2px rgba(17, 17, 26, .12); }
   .install .cmd { padding: 0 8px 0 10px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .install .cmd::before { content: "$ "; color: var(--faint); }
+  .install[data-via="windows"] .cmd::before { content: "PS> "; }
+  .via .win {
+    width: 13px; height: 13px; margin: -2px 6px 0 0; vertical-align: middle;
+    filter: drop-shadow(0 1px 1.5px rgba(0, 103, 192, .35)) saturate(.55) opacity(.75);
+    transition: filter .2s var(--ease);
+  }
+  .via button:hover .win, .via button[aria-selected="true"] .win { filter: drop-shadow(0 1px 1.5px rgba(0, 103, 192, .35)); }
   .copy {
     position: relative; flex: none;
     width: 38px; height: 38px;
@@ -405,6 +431,17 @@
   .copy.ok .sheet { opacity: 0; transform: scale(.6); }
   .copy.ok .tick { opacity: 1; transform: none; }
   .note { margin: 16px 0 0; font-size: 14px; color: var(--faint); }
+  /* A copyable command outside the hero, in the install box's shape. */
+  .setup {
+    display: inline-flex; align-items: center; gap: 6px;
+    max-width: 100%; margin-top: 22px; padding: 6px;
+    border-radius: 16px;
+    background: linear-gradient(180deg, var(--surface), var(--surface-2));
+    box-shadow: var(--raise);
+    font: 14.5px/1 var(--mono); letter-spacing: 0;
+  }
+  .setup .cmd { padding: 0 8px 0 12px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .setup .cmd::before { content: "$ "; color: var(--faint); }
 
   /* The hero shot tips back in 3D and flattens as you scroll. */
   .tilt { position: relative; width: 100%; margin-top: clamp(56px, 9vw, 96px); perspective: 1600px; }
@@ -735,9 +772,23 @@
     .tilt img { transform: none; }
   }
 </style>
+<script src="https://app.kobbe.io/tracker.js" data-token="da22ffbb.QpNyGDvQp5s9DpbSPnpWye6S95xF7Q7d" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="win-fill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5fd4ff"/>
+      <stop offset=".55" stop-color="#00a4ef"/>
+      <stop offset="1" stop-color="#0067c0"/>
+    </linearGradient>
+    <linearGradient id="win-gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".6"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <symbol id="i-windows" viewBox="0 0 88 88"><g stroke="none"><path fill="url(#win-fill)" d="m0 12.402 35.687-4.86.016 34.423-35.67.203zm35.67 33.529.028 34.453L.028 75.48.026 45.7zm4.326-39.025L87.314 0v41.527l-47.318.376zm47.329 39.349-.011 41.34-47.318-6.678-.066-34.739z"/><path fill="url(#win-gloss)" d="m0 12.402 35.687-4.86.016 34.423-35.67.203zm35.67 33.529.028 34.453L.028 75.48.026 45.7zm4.326-39.025L87.314 0v41.527l-47.318.376zm47.329 39.349-.011 41.34-47.318-6.678-.066-34.739z"/></g></symbol>
   <symbol id="i-paper" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2v0a2 2 0 0 0 2 2h13"/></symbol>
   <symbol id="i-docs" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9l2.5 3L12 9v6M16.5 9v6M14.5 13l2 2 2-2"/></symbol>
@@ -748,6 +799,7 @@
   <symbol id="i-skill" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.5 7.9 3.6 4.5 7 4.5c2 0 3.5 1.1 5 3 1.5-1.9 3-3 5-3 3.4 0 5.5 3.4 4.3 6.6-1.8 4.8-9.3 9.4-9.3 9.4Z"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 5.5h3"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7zM3.5 7 12 11.5 20.5 7M12 11.5v10"/></symbol>
   <symbol id="i-board" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
   <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v13c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-13M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 15h18M9 4v16"/></symbol>
@@ -768,10 +820,11 @@
       <a href="#prs" style="--c: var(--pr)"><i class="tile"><svg><use href="#i-pr"/></svg></i><span><b>Pull requests</b>Your GitHub review queue</span></a>
       <a href="#board" style="--c: var(--gold)"><i class="tile"><svg><use href="#i-board"/></svg></i><span><b>Whiteboard</b>Sketch with your agent</span></a>
       <a href="#browser" style="--c: var(--web)"><i class="tile"><svg><use href="#i-web"/></svg></i><span><b>Browser</b>Point at a page, ask</span></a>
-      <a href="#simulator" style="--c: var(--docs)"><i class="tile"><svg><use href="#i-phone"/></svg></i><span><b>Simulator</b>iPhone apps beside your agent</span></a>
+      <a href="#simulator" style="--c: var(--docs)"><i class="tile"><svg><use href="#i-phone"/></svg></i><span><b>Simulator</b>iPhone and Android apps beside your agent</span></a>
       <a href="#data" style="--c: var(--diff)"><i class="tile"><svg><use href="#i-db"/></svg></i><span><b>Databases</b>SQLite and Postgres tables</span></a>
       <a href="#sheets" style="--c: var(--gold)"><i class="tile"><svg><use href="#i-grid"/></svg></i><span><b>Spreadsheets</b>CSV and Excel in a grid</span></a>
-      <a href="#audio" style="--c: var(--diff)"><i class="tile"><svg><use href="#i-audio"/></svg></i><span><b>Audio <em>New</em></b>Files and music from the web</span></a>
+      <a href="#models" style="--c: var(--web)"><i class="tile"><svg><use href="#i-cube"/></svg></i><span><b>3D models <em>New</em></b>GLB, FBX, OBJ and USDZ</span></a>
+      <a href="#audio" style="--c: var(--diff)"><i class="tile"><svg><use href="#i-audio"/></svg></i><span><b>Audio</b>Files and music from the web</span></a>
       <a href="#rex" class="wide"><img src="rex.png" width="26" height="26" alt=""><span><b>Rex</b>Every action in the command palette</span></a>
     </div>
     <a class="opt heart" href="/sponsor" aria-label="Sponsor"><svg aria-hidden="true"><use href="#i-heart"/></svg><span>Sponsor</span></a>
@@ -783,23 +836,28 @@
       <span class="gh-count"><span class="gh-number">GitHub</span><span class="gh-particles" aria-hidden="true"><svg class="gh-star" viewBox="0 0 24 24" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z"/></svg></span></span>
     </a>
   </nav>
+  <a class="site-analytics" href="https://kobbe.io/">
+    Site analytics powered by
+    <span><svg viewBox="10 10 100 101" fill="currentColor" aria-hidden="true"><path d="M10 10H48V45L83 12L108 37L74 71.5H28Q10 71.5 10 53.5Z M10 71H110V111H64L49 96V111H10Z"/></svg>Kobbe</span>
+  </a>
 
   <main>
   <header class="hero">
     <div class="hero-top" id="hero-top">
     <div class="orbit" id="orbit" aria-hidden="true"></div>
-    <a class="news ver" href="#audio"><span class="news-tag">v0.20.2</span>Play audio and music in the terminal<svg class="news-go" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    <a class="news ver" href="#design"><span class="news-tag">New</span>Design screens with your agent<svg class="news-go" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     <h1>
       <span class="line">Read <span class="chip" style="--c: var(--paper); --r: -2deg"><i class="tile"><svg><use href="#i-paper"/></svg></i>papers</span> <span class="chip" style="--c: var(--book); --r: 1.5deg"><i class="tile"><svg><use href="#i-book"/></svg></i>books</span> and <span class="chip" style="--c: var(--docs); --r: -1deg"><i class="tile"><svg><use href="#i-docs"/></svg></i>docs</span></span>
       <span class="line">Review <span class="chip" style="--c: var(--diff); --r: 1.5deg"><i class="tile"><svg><use href="#i-diff"/></svg></i>diffs</span> and <span class="chip" style="--c: var(--pr); --r: -1.5deg"><i class="tile"><svg><use href="#i-pr"/></svg></i>pull requests</span></span>
       <span class="line dim"><span class="ink" id="ink">All in your terminal<svg viewBox="0 0 300 12" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M3 8 C 60 3, 120 10, 180 6 S 260 4, 297 7"/></svg></span></span>
     </h1>
-    <p class="lede">leaf is a free, open-source terminal app for macOS and Linux. Read PDFs, Markdown and EPUBs, review Git diffs and pull requests, or comment on your coding agent's plans before it builds.</p>
+    <p class="lede">leaf is a free, open-source terminal app for macOS, Linux and Windows. Read PDFs, Markdown and EPUBs, review Git diffs and pull requests, or comment on your coding agent's plans before it builds.</p>
 
     <div class="install">
       <div class="via" role="tablist" aria-label="Install with">
         <button type="button" role="tab" aria-selected="true" data-via="curl">curl</button>
         <button type="button" role="tab" aria-selected="false" data-via="brew">brew</button>
+        <button type="button" role="tab" aria-selected="false" data-via="windows"><svg class="win" aria-hidden="true"><use href="#i-windows"/></svg>Windows</button>
       </div>
       <code class="cmd">curl -fsSL https://leaf.dipxsy.app | sh</code>
       <button class="copy" type="button" aria-label="Copy install command">
@@ -807,7 +865,7 @@
         <svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
       </button>
     </div>
-    <p class="note">macOS and Linux · <code>leaf upgrade</code> keeps it current</p>
+    <p class="note">macOS, Linux and Windows</p>
     <a class="rexlink" href="#rex"><img src="rex.png" width="20" height="20" alt="">Ships as a native Rex plugin →</a>
     <p class="co-hero" id="co-hero"><a class="co-join" href="/sponsor?as=company"><svg aria-hidden="true"><use href="#i-plus"/></svg>Your company here</a></p>
     </div>
@@ -904,6 +962,24 @@
     </div>
   </section>
 
+  <section id="design">
+    <span class="pill">Design canvas</span>
+    <h2>Design screens with your agent, <span class="hl" style="--hl: var(--hl-pink)">take by take</span>.</h2>
+    <p class="sub">Your agent writes HTML and CSS into a <code>.leaf</code> file and opens it on a canvas in the pane beside you, several takes side by side. Click a layer to see its spacing, colors and tokens, press <code>c</code> to comment on it, and <code>S</code> sends every comment back. The canvas reloads as each save lands.</p>
+    <div class="setup">
+      <code class="cmd">leaf agent setup</code>
+      <button class="copy" type="button" aria-label="Copy setup command">
+        <svg class="sheet" viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.8"/><path d="M10.5 5V3.8A1.8 1.8 0 0 0 8.7 2H3.8A1.8 1.8 0 0 0 2 3.8v4.9a1.8 1.8 0 0 0 1.8 1.8H5"/></svg>
+        <svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
+      </button>
+    </div>
+    <p class="note">Installs the <code>leaf-design</code> skill in your coding agents. The canvas runs in Rex on macOS.</p>
+    <div class="stage">
+      <span class="scribble" style="top: 16px; right: 7%; --r: 3deg">three takes, one comment each</span>
+      <img src="shots/design.webp" width="1600" height="1144" loading="lazy" alt="Rex split in two: Claude Code on the left, describing its edits, and leaf's design canvas on the right with three numbered login page takes: a centered card, a split screen and a minimal magic link.">
+    </div>
+  </section>
+
   <section id="browser">
     <span class="pill">Browser</span>
     <h2>Point at the page. <span class="hl" style="--hl: var(--hl-blue)">Ask your agent</span>.</h2>
@@ -917,21 +993,25 @@
 
   <section id="simulator">
     <span class="pill">Simulator</span>
-    <h2>Your iPhone app, <span class="hl" style="--hl: var(--hl-blue)">one pane from your agent</span>.</h2>
-    <p class="sub">An iOS Simulator on a 3D iPhone in the Rex pane beside you. Tap, drag and type on it yourself, or let your agent drive it with <code>leaf sim</code>. Mark part of the screen and press <code>shift+cmd+a</code> to ask about it.</p>
+    <h2>Your phone app, <span class="hl" style="--hl: var(--hl-blue)">one pane from your agent</span>.</h2>
+    <p class="sub">An iOS Simulator or Android Emulator on a 3D phone in the Rex pane beside you. Tap, drag and type on it yourself, or let your agent drive it with <code>leaf sim</code>. Mark part of the screen and press <code>shift+cmd+a</code> to ask about it.</p>
     <code class="run">leaf sim install</code>
     <div class="stage">
       <span class="scribble" style="top: 16px; left: 7%; --r: -3deg">Claude reads the screen, no screenshots</span>
       <img src="shots/simulator.webp" width="1600" height="1058" loading="lazy" alt="Rex split in two: Claude Code on the left, and an iPhone 18 Pro simulator drawn on a 3D iPhone on the right.">
     </div>
+    <div class="stage">
+      <span class="scribble" style="top: 16px; left: 7%; --r: 3deg">or Android, with the same commands</span>
+      <img src="shots/android.webp" width="1600" height="1048" loading="lazy" alt="Rex split in two: Claude Code on the left, and a Pixel 9 emulator on Android 15 drawn on a 3D phone on the right.">
+    </div>
     <div class="kinds card">
       <ul>
-        <li><span class="chip" style="--c: var(--docs)"><i class="tile"><svg><use href="#i-phone"/></svg></i>Open</span><p>Pick an installed iPhone from Rex's palette. Drag beside it to turn it, pinch to zoom.</p><code>leaf sim open</code></li>
-        <li><span class="chip" style="--c: var(--diff)"><i class="tile"><svg><use href="#i-docs"/></svg></i>See</span><p>The screen's elements from iOS accessibility, one short line each. No screenshots.</p><code>leaf sim snapshot -i</code></li>
+        <li><span class="chip" style="--c: var(--docs)"><i class="tile"><svg><use href="#i-phone"/></svg></i>Open</span><p>Pick iOS or Android in Rex's palette, then a device. Drag beside it to turn it, pinch to zoom.</p><code>leaf sim open</code></li>
+        <li><span class="chip" style="--c: var(--diff)"><i class="tile"><svg><use href="#i-docs"/></svg></i>See</span><p>The screen's elements from accessibility, one short line each. No screenshots.</p><code>leaf sim snapshot -i</code></li>
         <li><span class="chip" style="--c: var(--pr)"><i class="tile"><svg><use href="#i-skill"/></svg></i>Act</span><p>Tap, fill, scroll, type and launch apps by ref, such as @e3.</p><code>leaf sim tap @e3</code></li>
       </ul>
     </div>
-    <p class="note">macOS 13 or later with Xcode. <code>leaf agent setup</code> teaches your agent the rest.</p>
+    <p class="note">macOS 13 or later, with Xcode for iPhone or Android Studio's emulator for Android. <code>leaf agent setup</code> teaches your agent the rest.</p>
   </section>
 
   <section id="data">
@@ -970,8 +1050,27 @@
     </div>
   </section>
 
+  <section id="models">
+    <span class="pill">3D models · New</span>
+    <h2>Turn a 3D model <span class="hl" style="--hl: var(--hl-blue)">in the terminal</span>.</h2>
+    <p class="sub">Open GLB, glTF, FBX, OBJ, STL and USDZ files with materials and textures. Drag to orbit, shift-drag to pan and scroll to zoom. Works in Ghostty and other Kitty graphics terminals, and in Rex on macOS.</p>
+    <code class="run">leaf open arm.usdz</code>
+    <div class="stage">
+      <span class="scribble" style="top: 16px; right: 7%; --r: 3deg">drag it around, it's real 3D</span>
+      <img src="shots/model.webp" width="1600" height="1048" loading="lazy" alt="leaf showing Black Honey Robotic Arm.usdz, a black and orange robotic arm in 3D, with drag to orbit, shift-drag to pan and scroll to zoom along the bottom.">
+    </div>
+    <div class="kinds card">
+      <ul>
+        <li><span class="chip" style="--c: var(--web)"><i class="tile"><svg><use href="#i-cube"/></svg></i>Formats</span><p>GLB, glTF, FBX, OBJ, STL, PLY and 3MF everywhere. USDZ and Alembic on macOS too.</p><code>leaf open model.glb</code></li>
+        <li><span class="chip" style="--c: var(--gold)"><i class="tile"><svg><use href="#i-pic"/></svg></i>Fit</span><p>Bring the whole model back into view after you zoom or pan.</p><code class="key">0</code></li>
+        <li><span class="chip" style="--c: var(--diff)"><i class="tile"><svg><use href="#i-grid"/></svg></i>Wireframe</span><p>Show the model's triangles instead of its surfaces.</p><code class="key">w</code></li>
+      </ul>
+    </div>
+    <p class="note">Linux and macOS 13 or later. Keep textures next to the model file.</p>
+  </section>
+
   <section id="audio">
-    <span class="pill">Audio · New</span>
+    <span class="pill">Audio</span>
     <h2>Your music, <span class="hl" style="--hl: var(--hl-purple)">playing in the terminal</span>.</h2>
     <p class="sub">Play an audio file, a YouTube, SoundCloud or Bandcamp link, or a few words to search YouTube Music for. A live spectrum moves with the sound, and the track's waveform is the seek bar: click or drag it to jump.</p>
     <code class="run">leaf play daft punk one more time</code>
@@ -1042,7 +1141,7 @@
   <section id="companies">
     <span class="pill">Companies</span>
     <h2>Companies that <span class="hl" style="--hl: var(--hl-blue)">back leaf</span>.</h2>
-    <p class="sub">Your company's icon and name go at the top of this page and here, linked to your site. You also get the <span class="role">@sponsor</span> role in the leaf Discord.</p>
+    <p class="sub">Your company's icon and name go at the top of this page and here, linked to your site. I give your company a shoutout on X, and you get the <span class="role">@sponsor</span> role in the leaf Discord.</p>
     <ul class="co-grid" id="co-grid">
       <li class="ghost"><a href="/sponsor?as=company"><svg aria-hidden="true"><use href="#i-plus"/></svg>Your company</a></li>
     </ul>
@@ -1068,11 +1167,12 @@
   </section>
 
   <div class="end card" id="install">
-    <h2>Install <span class="hl" style="--hl: var(--hl-yellow)">leaf</span> on macOS or Linux.</h2>
+    <h2>Install <span class="hl" style="--hl: var(--hl-yellow)">leaf</span> on macOS, Linux or Windows.</h2>
     <div class="install">
       <div class="via" role="tablist" aria-label="Install with">
         <button type="button" role="tab" aria-selected="true" data-via="curl">curl</button>
         <button type="button" role="tab" aria-selected="false" data-via="brew">brew</button>
+        <button type="button" role="tab" aria-selected="false" data-via="windows"><svg class="win" aria-hidden="true"><use href="#i-windows"/></svg>Windows</button>
       </div>
       <code class="cmd">curl -fsSL https://leaf.dipxsy.app | sh</code>
       <button class="copy" type="button" aria-label="Copy install command">
@@ -1184,20 +1284,26 @@
       .catch(warn);
   }
 
-  // curl or brew: every install box follows the last pick.
+  // curl, brew or Windows: every install box follows the last pick.
   const installs = {
     curl: "curl -fsSL https://leaf.dipxsy.app | sh",
     brew: "brew install deepanshumishraa/tap/leaf",
+    windows: "irm https://leaf.dipxsy.app/install.ps1 | iex",
+  };
+  const pickInstall = (via) => {
+    for (const tab of document.querySelectorAll(".via button")) {
+      tab.setAttribute("aria-selected", String(tab.dataset.via === via));
+    }
+    for (const box of document.querySelectorAll(".install")) {
+      box.dataset.via = via;
+      const cmd = box.querySelector(".cmd");
+      if (cmd) cmd.textContent = installs[via];
+    }
   };
   for (const pick of document.querySelectorAll(".via button")) {
-    pick.addEventListener("click", () => {
-      const via = pick.dataset.via;
-      for (const tab of document.querySelectorAll(".via button")) {
-        tab.setAttribute("aria-selected", String(tab.dataset.via === via));
-      }
-      for (const cmd of document.querySelectorAll(".install .cmd")) cmd.textContent = installs[via];
-    });
+    pick.addEventListener("click", () => pickInstall(pick.dataset.via));
   }
+  if (/Windows/.test(navigator.userAgent)) pickInstall("windows");
 
   // Copy buttons
   for (const btn of document.querySelectorAll(".copy")) {
@@ -1295,7 +1401,7 @@
 
   // Sponsors: the company line and #companies, the hero orbs and the wall all
   // fill from /api/sponsors ({ people: [{ name, github? }], companies:
-  // [{ name, domain }] }). Giving happens on /sponsor.
+  // [{ name, domain, url?, logo? }] }). Giving happens on /sponsor.
   {
     const LOGIN = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
     const DOMAIN = /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z]{2,63}$/;
@@ -1313,9 +1419,9 @@
       i.style.setProperty("--c", `var(${hue})`);
       return i;
     };
-    // A company's icon, served by /api/favicon; its initial when the site has none.
+    // A company's custom logo or site favicon; its initial when the image fails.
     const iconOf = (c, px) => {
-      const img = el("img", { src: `/api/favicon?domain=${encodeURIComponent(c.domain)}`, alt: "", width: px, height: px, loading: "lazy", className: "co-icon" });
+      const img = el("img", { src: c.logo ?? `/api/favicon?domain=${encodeURIComponent(c.domain)}`, alt: "", width: px, height: px, loading: "lazy", className: "co-icon" });
       img.addEventListener("error", () => {
         const i = face({ name: c.name }, px);
         i.classList.add("co-icon");
@@ -1323,7 +1429,8 @@
       }, { once: true });
       return img;
     };
-    const companyLink = (c) => el("a", { href: `https://${c.domain}`, rel: "sponsored noopener", ariaLabel: `${c.name}, ${c.domain}` });
+    const companySite = (c) => c.url ? c.url.slice("https://".length) : c.domain;
+    const companyLink = (c) => el("a", { href: c.url ?? `https://${c.domain}`, rel: "sponsored noopener", ariaLabel: `${c.name}, ${companySite(c)}` });
 
     // Companies show twice: a line under the install command (the first few, then
     // a count) and a tile each in #companies. Both end with an open spot.
@@ -1337,7 +1444,7 @@
     const renderCompanies = (companies) => {
       const shown = companies.slice(0, HERO_SHOWN).map((c) => {
         const a = companyLink(c);
-        a.dataset.name = `${c.domain} ↗`;
+        a.dataset.name = `${companySite(c)} ↗`;
         a.append(iconOf(c, 20), c.name);
         return a;
       });
@@ -1349,7 +1456,7 @@
 
       const tiles = companies.map((c) => {
         const a = companyLink(c);
-        a.dataset.name = `${c.domain} ↗`;
+        a.dataset.name = `${companySite(c)} ↗`;
         a.append(iconOf(c, 28), el("span", { className: "name", textContent: c.name }));
         const li = el("li");
         li.append(a);
@@ -1513,7 +1620,9 @@
     } else {
       // The webhook usually lands after they do, so show them straight away, then
       // keep checking until the server has them too.
-      const listed = (wall) => (pendingCompany ? wall.companies.some((c) => c.domain === pending.domain) : wall.people.some((s) => same(s, pending)));
+      const listed = (wall) => pendingCompany
+        ? wall.companies.some((c) => c.domain === pending.domain && (!c.url || c.name === pending.name))
+        : wall.people.some((s) => same(s, pending));
       const withPending = (wall) => {
         if (listed(wall)) return wall;
         if (!pendingCompany) return { ...wall, people: [pending, ...wall.people] };

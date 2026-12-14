@@ -104,19 +104,26 @@ pub const LONGEST: usize = 2000;
 
 /// The record saying `title` is open here, as a `kind`.
 pub fn announcement(kind: Kind, title: &str) -> String {
-    let title: String = title
-        .chars()
-        .filter(|c| !c.is_control())
-        .scan(0, |bytes, c| {
-            *bytes += c.len_utf8();
-            (*bytes <= 190).then_some(c)
-        })
-        .collect();
-    let title = base64::engine::general_purpose::STANDARD.encode(title);
+    let title = encoded_text(title, 190);
     format!(
         "\x1b]7501;id={}:state=idle:app=leaf:title={title}\x1b\\",
         kind.record()
     )
+}
+
+/// `text` as a status record's `title` or `msg` takes it: base64, without
+/// control characters, which make Rex drop the whole record, and cut to at
+/// most `bytes` before encoding.
+pub(crate) fn encoded_text(text: &str, bytes: usize) -> String {
+    let text: String = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .scan(0, |used, c| {
+            *used += c.len_utf8();
+            (*used <= bytes).then_some(c)
+        })
+        .collect();
+    base64::engine::general_purpose::STANDARD.encode(text)
 }
 
 pub fn withdrawal(kind: Kind) -> String {
@@ -198,9 +205,39 @@ impl Readers {
     }
 }
 
-fn alive(pid: i32) -> bool {
+#[cfg(unix)]
+pub(crate) fn alive(pid: i32) -> bool {
     // Signal 0 checks the process exists without touching it.
     pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+}
+
+/// Whether process `pid` is running. Windows has no signal 0, so this opens
+/// the process for a query and asks whether it has exited.
+#[cfg(windows)]
+pub(crate) fn alive(pid: i32) -> bool {
+    use std::ffi::c_void;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: the handle is checked, used for one query and closed.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
+        if process.is_null() {
+            return false;
+        }
+        let mut code = 0;
+        let ok = GetExitCodeProcess(process, &mut code) != 0;
+        CloseHandle(process);
+        ok && code == STILL_ACTIVE
+    }
 }
 
 /// Re-runs the plugin's setup in the background; a reader never waits on it.

@@ -1,6 +1,6 @@
 [package]
 name = "leaf-reader"
-version = "0.20.5-sysinit.1"
+version = "0.21.2-sysinit.1"
 edition = "2024"
 description = "Read PDFs, markdown files and web articles in the terminal"
 license = "MIT"
@@ -23,6 +23,7 @@ dom_smoothie = "0.18"
 flate2 = "1.1.11"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 htmd = "0.5"
+httparse = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff", "tga", "pnm", "qoi", "hdr", "exr", "dds", "ff"] }
 libc = "0.2"
 mupdf = { version = "0.8", default-features = false, features = ["base14-fonts", "system-fonts", "epub", "svg"] }
@@ -30,6 +31,7 @@ mupdf-sys = { version = "0.8.0", default-features = false, features = ["epub", "
 parley = { version = "0.12.0", default-features = false, features = ["system", "complex-scripts"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 ratatui = "0.30"
+rayon = "1.12"
 ratatui-image = { version = "12.0.0-rc.2", default-features = false, features = ["crossterm"] }
 ratex-layout = { version = "0.1.16", default-features = false }
 ratex-parser = { version = "0.1.16", default-features = false }
@@ -45,6 +47,7 @@ rustls-native-certs = { version = "0.8", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
+shlex = { version = "2", default-features = false }
 similar = { version = "3.2.1", default-features = false, features = ["std"] }
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
 swash = { version = "0.2.10", default-features = false, features = ["render", "std"] }
@@ -62,6 +65,7 @@ ureq = "3"
 url = "2"
 wasmtime = { version = "50.0.0", default-features = false, features = ["cranelift", "parallel-compilation", "runtime", "std"] }
 zip = { version = "9.7", default-features = false, features = ["deflate"] }
+dom_query = { version = "0.28", default-features = false }
 
 # Load fontconfig at run time instead of linking it, so building on Linux
 # doesn't need its development package (libfontconfig1-dev). mupdf's
@@ -82,6 +86,10 @@ tonic-prost = "0.14"
 asset-importer = { version = "0.9.0", default-features = false, features = ["build-assimp", "static-link"] }
 glam = { version = "0.34.3", default-features = false, features = ["std"] }
 tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+tempfile = "3"
+winsplit = { version = "0.1.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 glam = { version = "0.34.3", default-features = false, features = ["std"] }

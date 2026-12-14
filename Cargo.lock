@@ -2336,13 +2336,14 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "leaf-reader"
-version = "0.20.5-sysinit.1"
+version = "0.21.2-sysinit.1"
 dependencies = [
  "asset-importer",
  "base64 0.22.1",
  "calamine",
  "crossterm",
  "dither-ratatui",
+ "dom_query",
  "dom_smoothie",
  "flate2",
  "font-kit",
@@ -2350,6 +2351,7 @@ dependencies = [
  "futures-util",
  "glam",
  "htmd",
+ "httparse",
  "image",
  "libc",
  "mupdf",
@@ -2363,6 +2365,7 @@ dependencies = [
  "ratex-parser",
  "ratex-svg",
  "ratex-types",
+ "rayon",
  "regex",
  "resvg",
  "rodio",
@@ -2373,6 +2376,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "shlex 2.0.1",
  "similar",
  "skrifa",
  "swash",
@@ -2392,6 +2396,7 @@ dependencies = [
  "ureq",
  "url",
  "wasmtime",
+ "winsplit",
  "zip",
 ]
 
@@ -6471,6 +6476,12 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "winsplit"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ab703352da6a72f35c39a533526393725640575bb211f61987a2748323ad956"
 
 [[package]]
 name = "wio"

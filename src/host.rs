@@ -106,10 +106,13 @@ impl Host {
                 let pane = herdr_pane_id(&printed)
                     .ok_or_else(|| format!("herdr pane split printed no pane id: {printed}"))?;
                 let _ = output("herdr", &["pane", "rename", &pane, label], None);
-                // The pane starts a shell; `exec` hands it to leaf, so the
-                // pane closes when the review does.
+                // Replace the shell so the pane closes when the command exits.
                 let line = format!("exec {}", shell_line(argv));
-                output("herdr", &["pane", "run", &pane, &line], None)?;
+                if let Err(error) = output("herdr", &["pane", "run", &pane, &line], None) {
+                    // The shell is still open. Keep the launch error if cleanup fails.
+                    let _ = output("herdr", &["pane", "close", &pane], None);
+                    return Err(error);
+                }
                 Ok(pane)
             }
         }
@@ -118,19 +121,23 @@ impl Host {
     /// Whether pane `pane` is still open. When the multiplexer can't be
     /// asked, it's taken as open, so a waiter isn't cut short.
     pub fn is_open(&self, pane: &str) -> bool {
+        self.check_open(pane).unwrap_or(true)
+    }
+
+    /// Whether pane `pane` is still open, or why that couldn't be found out
+    /// (the multiplexer's command didn't start). `is_open` takes that as open.
+    pub fn check_open(&self, pane: &str) -> Result<bool, String> {
         match self {
-            Host::Rex => agent::block_open(pane),
-            Host::Tmux => match run("tmux", &["display-message", "-p", "-t", pane, "#{pane_id}"]) {
-                Ok(out) if out.status.success() => {
-                    String::from_utf8_lossy(&out.stdout).trim() == pane
-                }
-                Ok(_) => false,
-                Err(_) => true,
-            },
-            Host::Herdr => match run("herdr", &["pane", "get", pane]) {
-                Ok(out) => out.status.success(),
-                Err(_) => true,
-            },
+            Host::Rex => Ok(agent::block_open(pane)),
+            Host::Tmux => {
+                let out = run("tmux", &["display-message", "-p", "-t", pane, "#{pane_id}"])
+                    .map_err(|e| format!("tmux didn't run: {e}"))?;
+                Ok(out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == pane)
+            }
+            Host::Herdr => Ok(run("herdr", &["pane", "get", pane])
+                .map_err(|e| format!("herdr didn't run: {e}"))?
+                .status
+                .success()),
         }
     }
 

@@ -1,5 +1,6 @@
 // Leaf's simulator pane: a live iOS or Android screen on a 3D phone, in a
-// window kept over one Rex block (see src/pane.swift). The iPhone Duo
+// terminal pane (sim-surface.swift) or in a window kept over a Rex block
+// (pane.swift). The iPhone Duo
 // (LEAF_SIM_DUO=1) is drawn on a foldable model that swings open and shut.
 // A helper inside the device (src/duo-hinge.m) turns iOS's hinge with it, the
 // way Xcode's Device Hub does, so iOS moves between the cover screen (folded)
@@ -8,7 +9,8 @@
 //
 // The screen is the simulator's own framebuffer: CoreSimulator hands out the
 // IOSurface it draws into, and a Metal texture over that surface is the
-// phone's screen material, so no frame is copied, encoded or sent anywhere.
+// phone's screen material. The terminal path reads back the rendered phone
+// at pane resolution. The overlay presents it directly.
 // Touches and keys go back as Indigo HID messages through SimulatorKit, the
 // way Xcode's Simulator app sends them. Both frameworks are private and are
 // opened at run time from the selected Xcode; leaf boots the device with
@@ -480,14 +482,48 @@ struct Phone {
     let pivot: SCNNode
     /// The main screen. In `pivot`'s space it spans ±width/2 across and
     /// ±0.5 up and down, at z = 0.
-    let screen: Glass
+    var screen: Glass
     /// Shows the simulator. Glass not in use is `dark`.
     let material: SCNMaterial
     let dark: SCNMaterial
     /// The whole phone's size, screen heights.
-    let size: CGSize
+    var size: CGSize
     /// Present on the iPhone Duo.
     let fold: Fold?
+
+    /// A flat 2D screen with no 3D phone chassis (`--2d` / `--flat`).
+    static func flat(aspect: CGFloat = 9.0 / 20.0) -> Phone {
+        let scene = SCNScene()
+        let pivot = SCNNode()
+        scene.rootNode.addChildNode(pivot)
+
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = NSColor(white: 0.05, alpha: 1)
+        material.diffuse.wrapS = .clamp
+        material.diffuse.wrapT = .clamp
+
+        let dark = SCNMaterial()
+        dark.lightingModel = .constant
+        dark.diffuse.contents = NSColor(white: 0.03, alpha: 1)
+
+        let plane = SCNPlane(width: aspect, height: 1.0)
+        plane.materials = [material]
+        let node = SCNNode(geometry: plane)
+        node.categoryBitMask = clickable
+        pivot.addChildNode(node)
+
+        let size = CGSize(width: aspect, height: 1.0)
+        return Phone(
+            scene: scene,
+            pivot: pivot,
+            screen: Glass(nodes: [node], size: size),
+            material: material,
+            dark: dark,
+            size: size,
+            fold: nil
+        )
+    }
 
     /// What leaf needs to know about one of its phone models.
     struct Model {
@@ -1034,9 +1070,9 @@ final class AskCard: NSView {
 
     override func layout() {
         super.layout()
-        field.frame = NSRect(x: 14, y: 14, width: bounds.width - 14 - 44, height: 18)
+        field.frame = NSRect(x: 14, y: 14, width: max(0, bounds.width - 14 - 44), height: 18)
         send.frame = NSRect(x: bounds.width - 40, y: 9, width: 30, height: 28)
-        note.frame = NSRect(x: 14, y: 10 + 26 + 4, width: bounds.width - 28, height: 16)
+        note.frame = NSRect(x: 14, y: 10 + 26 + 4, width: max(0, bounds.width - 28), height: 16)
     }
 }
 
@@ -1135,9 +1171,12 @@ final class AndroidDisplay {
     var loadingFrame = false
     private let metal: MTLDevice?
     private let textures: MTKTextureLoader?
-    // Owned by the capture queue.
+    // Owned by the capture queue; `scrcpyLock` lets `touch()` read `scrcpy` safely.
+    private let scrcpyLock = NSLock()
     private var stream: AndroidFrameStream?
+    private var scrcpy: ScrcpyFrameStream?
     private var triedStreaming = false
+    private var triedScrcpy = false
     private var decorationDeadline: TimeInterval?
     private var nextDecorationCheck: TimeInterval = -.infinity
     private var lastADBFrameAt: TimeInterval = -.infinity
@@ -1145,6 +1184,8 @@ final class AndroidDisplay {
     // Only the input queue reads or changes the shell.
     private var shell: Process?
     private var shellInput: FileHandle?
+    private var touchStream: ScrcpyFrameStream?
+    private var shellTouchSize: CGSize?
 
     init?(environment: [String: String], id: String) {
         guard let adb = environment["LEAF_SIM_ADB"], let serial = environment["LEAF_SIM_ANDROID_SERIAL"],
@@ -1184,15 +1225,19 @@ final class AndroidDisplay {
 
     func frame() -> MTLTexture? {
         let now = ProcessInfo.processInfo.systemUptime
-        if !triedStreaming, now >= nextDecorationCheck {
-            let deadline = decorationDeadline ?? now + 60
-            decorationDeadline = deadline
-            nextDecorationCheck = now + 1
-            if now >= deadline {
+        if !triedStreaming {
+            if !id.hasPrefix("android-") {
                 triedStreaming = true
-            } else if Self.makeScreenDecorationsTransparent(command: { run(adb, ["-s", serial, "shell", $0]) }) {
-                triedStreaming = true
-                stream = try? AndroidFrameStream(leaf: leaf, id: id)
+            } else if now >= nextDecorationCheck {
+                let deadline = decorationDeadline ?? now + 60
+                decorationDeadline = deadline
+                nextDecorationCheck = now + 1
+                if now >= deadline {
+                    triedStreaming = true
+                } else if Self.makeScreenDecorationsTransparent(command: { run(adb, ["-s", serial, "shell", $0]) }) {
+                    triedStreaming = true
+                    stream = try? AndroidFrameStream(leaf: leaf, id: id)
+                }
             }
         }
         if let stream {
@@ -1210,6 +1255,30 @@ final class AndroidDisplay {
             if !alive {
                 stream.stop()
                 self.stream = nil
+            }
+        }
+        // Start scrcpy-server for non-emulator ADB devices, or as a fast
+        // fallback when an emulator wasn't booted with gRPC.
+        if triedStreaming && stream == nil && !triedScrcpy {
+            triedScrcpy = true
+            if let metal {
+                let started = ScrcpyFrameStream(adb: adb, serial: serial, metal: metal)
+                scrcpyLock.lock()
+                scrcpy = started
+                scrcpyLock.unlock()
+            }
+        }
+        if let scrcpy {
+            let (tex, active, alive) = scrcpy.take()
+            if let tex {
+                lastFrame = tex
+            }
+            if alive && active, let lastFrame { return lastFrame }
+            if !alive {
+                scrcpy.stop()
+                scrcpyLock.lock()
+                self.scrcpy = nil
+                scrcpyLock.unlock()
             }
         }
         if now - lastADBFrameAt < 0.1 { return lastFrame }
@@ -1276,22 +1345,72 @@ final class AndroidDisplay {
         return String(decoding: state, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "device"
     }
 
-    func touch(_ phase: String, at point: CGPoint, size: CGSize, failed: @escaping () -> Void) {
-        let x = min(Int(size.width) - 1, max(0, Int(point.x * size.width)))
-        let y = min(Int(size.height) - 1, max(0, Int(point.y * size.height)))
-        let line = Data("input motionevent \(phase) \(x) \(y)\n".utf8)
-        input.async {
-            for _ in 0..<2 {
-                do {
-                    let writer = try self.touchShell()
-                    try writer.write(contentsOf: line)
-                    return
-                } catch {
-                    self.closeShell()
-                }
-            }
-            DispatchQueue.main.async(execute: failed)
+    static func nativeDisplaySize(_ output: String, matching frameSize: CGSize) -> CGSize? {
+        let lines = output.split(whereSeparator: \.isNewline)
+        for prefix in ["Override size: ", "Physical size: "] {
+            guard let line = lines.first(where: { $0.hasPrefix(prefix) }) else { continue }
+            let dimensions = line.dropFirst(prefix.count).split(separator: "x")
+            guard dimensions.count == 2, let width = Int(dimensions[0]), let height = Int(dimensions[1]),
+                  width > 0, height > 0 else { continue }
+            let rotated = (width > height) != (frameSize.width > frameSize.height)
+            return rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
         }
+        return nil
+    }
+
+    func displaySize(matching frameSize: CGSize) -> CGSize {
+        guard let output = run(adb, ["-s", serial, "shell", "wm", "size"]) else { return frameSize }
+        return Self.nativeDisplaySize(String(decoding: output, as: UTF8.self), matching: frameSize) ?? frameSize
+    }
+
+    static func touchPixels(_ point: CGPoint, size: CGSize) -> (x: Int, y: Int) {
+        (min(Int(size.width) - 1, max(0, Int(point.x * size.width))),
+         min(Int(size.height) - 1, max(0, Int(point.y * size.height))))
+    }
+
+    func touch(_ phase: String, at point: CGPoint, size: CGSize, failed: @escaping () -> Void) {
+        input.async {
+            // Keep the gesture on its original input path if scrcpy connects midway.
+            if phase == "DOWN" {
+                self.scrcpyLock.lock()
+                let stream = self.scrcpy
+                self.scrcpyLock.unlock()
+                self.touchStream = stream
+            }
+            if let stream = self.touchStream {
+                // scrcpy maps encoded video pixels to device coordinates on the server.
+                let (x, y) = Self.touchPixels(point, size: size)
+                if phase == "UP" { self.touchStream = nil }
+                if stream.sendTouch(phase, x: x, y: y, width: Int(size.width), height: Int(size.height)) {
+                    return
+                }
+                if phase != "DOWN" {
+                    DispatchQueue.main.async { failed() }
+                    return
+                }
+                self.touchStream = nil
+            }
+            self.touchThroughShell(phase, at: point, frameSize: size, failed: failed)
+        }
+    }
+
+    private func touchThroughShell(_ phase: String, at point: CGPoint, frameSize: CGSize, failed: @escaping () -> Void) {
+        if phase == "DOWN" || shellTouchSize == nil {
+            shellTouchSize = displaySize(matching: frameSize)
+        }
+        let (x, y) = Self.touchPixels(point, size: shellTouchSize ?? frameSize)
+        let line = Data("input motionevent \(phase) \(x) \(y)\n".utf8)
+        if phase == "UP" { shellTouchSize = nil }
+        for _ in 0..<2 {
+            do {
+                let writer = try touchShell()
+                try writer.write(contentsOf: line)
+                return
+            } catch {
+                closeShell()
+            }
+        }
+        DispatchQueue.main.async(execute: failed)
     }
 
     private func touchShell() throws -> FileHandle {
@@ -1318,6 +1437,11 @@ final class AndroidDisplay {
         frames.async {
             self.stream?.stop()
             self.stream = nil
+            self.scrcpyLock.lock()
+            let activeScrcpy = self.scrcpy
+            self.scrcpy = nil
+            self.scrcpyLock.unlock()
+            activeScrcpy?.stop()
         }
     }
 
@@ -1365,6 +1489,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     let marquee = Marquee()
     var askCard: AskCard!
 
+    var terminalSurface: SimSurface?
     var phone: Phone?
     /// The body the screen is drawn on. The Duo starts folded, as its iOS does.
     var chassis: Chassis
@@ -1519,6 +1644,11 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
 
     override var focusTarget: NSView? { phoneView }
 
+    override func closePane() {
+        if let terminalSurface { terminalSurface.close() }
+        else { super.closePane() }
+    }
+
     /// Simulator shortcuts that stay here even when Rex binds them.
     static let reserved: Set<Chord> = Set([
         "cmd+w", "cmd+q", "shift+cmd+h", "cmd+l", "cmd+v", "cmd+0", "cmd+=", "shift+cmd++", "cmd+-", "cmd+f", "shift+cmd+a",
@@ -1532,6 +1662,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         }
         bar.needsDisplay = true
         askCard.applyAppearance()
+        terminalSurface?.chromeChanged()
     }
 
     func layout() {
@@ -1549,13 +1680,14 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         }
         titleLabel.frame = NSRect(x: 14, y: (barHeight - 17) / 2, width: max(40, x - 14), height: 17)
         phoneView.frame = NSRect(x: 0, y: 0, width: width, height: max(0, height - barHeight))
-        let cardWidth = min(520, width - 24)
+        let cardWidth = max(0, min(520, width - 24))
         askCard.frame = NSRect(x: (width - cardWidth) / 2, y: 12, width: cardWidth, height: AskCard.height)
-        let statusWidth = min(420, width - 32)
+        let statusWidth = max(0, min(420, width - 32))
         let statusY: CGFloat = askShown ? 12 + AskCard.height + 10 : 16
         status.frame = NSRect(x: (width - statusWidth) / 2, y: statusY, width: statusWidth, height: 34)
         status.alignment = .centerY
         frameCamera()
+        terminalSurface?.chromeChanged()
     }
 
     func updateControls() {
@@ -1563,12 +1695,14 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         home.isEnabled = live
         lock.isEnabled = live
         ask.isEnabled = !didShutDown
+        turn.isEnabled = !flat
         turn.setSymbol(orbit.front ? "rotate.3d" : "iphone", label: orbit.front ? "Turn in 3D (⌘0)" : "Face Front (⌘0)")
         let open = pose == .open
         fold.setSymbol(open ? "book.closed" : "book",
                        label: open ? "Fold iPhone Duo (⌘F)" : "Expand iPhone Duo (⌘F)")
         fold.isEnabled = !didShutDown && (canFold || folding)
         ask.contentTintColor = askShown ? .controlAccentColor : (ask.isEnabled ? .secondaryLabelColor : .tertiaryLabelColor)
+        terminalSurface?.chromeChanged()
     }
 
     func showStatus(_ text: String, busy: Bool) {
@@ -1578,6 +1712,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         spinner.isHidden = !busy
         if busy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         status.isHidden = text.isEmpty
+        terminalSurface?.chromeChanged()
     }
 
     func fail(_ failure: SimFailure) {
@@ -1611,7 +1746,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     /// True when the picture lies a quarter turn from the glass: the Duo's
     /// inner screen is portrait in its framebuffer but held landscape.
     var quarterTurned: Bool {
-        guard let glass, let surface else { return false }
+        guard !flat, let glass, let surface else { return false }
         return (surface.width < surface.height) != (glass.size.width < glass.size.height)
     }
 
@@ -1634,8 +1769,23 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         return CGRect(x: 0, y: (1 - 1 / ratio) / 2, width: 1, height: 1 / ratio)
     }
 
+    let flat = ProcessInfo.processInfo.environment["LEAF_SIM_FLAT"] == "1"
+
     /// Lights the glass in use and darkens the rest.
     func dressGlass() {
+        if flat, var current = phone, let size = frameSize, size.width > 0, size.height > 0 {
+            let aspect = size.width / size.height
+            if abs(aspect - current.size.width) > 0.001,
+               let plane = current.screen.nodes.first?.geometry as? SCNPlane {
+                plane.width = aspect
+                plane.height = 1.0
+                let updated = CGSize(width: aspect, height: 1.0)
+                current.screen = Glass(nodes: current.screen.nodes, size: updated)
+                current.size = updated
+                self.phone = current
+                frameCamera()
+            }
+        }
         guard let phone, let live = glass else { return }
         for glass in [phone.screen] + (phone.fold.map { [$0.cover] } ?? []) {
             let lit = glass.nodes.first === live.nodes.first
@@ -1680,11 +1830,16 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     }
 
     func loadPhone() {
-        guard let url = modelURL() else {
-            fail(SimFailure(message: "leaf didn't say which 3D phone to draw. Run `leaf sim install`, then open the simulator again with `leaf sim open`."))
+        let loaded: Result<Phone, SimFailure>
+        if flat {
+            loaded = .success(Phone.flat())
+        } else if let url = modelURL() {
+            loaded = Phone.load(url, foldable: pose != nil)
+        } else {
+            fail(SimFailure(message: "leaf didn't say which 3D phone to draw. Run `leaf sim install`, then open the simulator again with `leaf sim open` (or pass `--2d`)."))
             return
         }
-        switch Phone.load(url, foldable: pose != nil) {
+        switch loaded {
         case .success(let phone):
             self.phone = phone
             phoneView.scene = phone.scene
@@ -1782,7 +1937,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         guard phone != nil, let camera = phoneView.pointOfView, phoneView.bounds.width > 0, phoneView.bounds.height > 0 else { return }
         let aspect = phoneView.bounds.width / phoneView.bounds.height
         let tangent = tan(26 * CGFloat.pi / 180 / 2)
-        let margin: CGFloat = 1.14
+        let margin: CGFloat = flat ? 1.02 : 1.14
         let forHeight = bodySize.height * margin / (2 * tangent)
         let forWidth = bodySize.width * margin / (2 * tangent * aspect)
         let distance = max(forHeight, forWidth) / orbit.zoom
@@ -1791,6 +1946,10 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
 
     func applyOrbit(animated: Bool) {
         guard let phone else { return }
+        if flat {
+            phone.pivot.simdEulerAngles = SIMD3(0, 0, 0)
+            return
+        }
         SCNTransaction.begin()
         SCNTransaction.animationDuration = animated ? 0.45 : 0
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -1798,21 +1957,25 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         SCNTransaction.commit()
     }
 
-    /// Idle sway and the coast after a flick, about 60 times a second.
+    /// Idle sway and the coast after a flick at the pane's animation cadence.
     func animate() {
         // Nothing to draw while the pane is hidden.
-        if phoneView.rendersContinuously != shown { phoneView.rendersContinuously = shown }
-        guard phone != nil, shown else { return }
+        let nativeView = terminalSurface == nil && shown
+        if phoneView.rendersContinuously != nativeView { phoneView.rendersContinuously = nativeView }
+        guard phone != nil, nativeView || terminalSurface != nil else { return }
+        if flat { return }
         if case .turning = dragging { return }
         let speed = hypot(orbit.velocity.x, orbit.velocity.y)
         if speed > 0.0004 {
-            orbit.turn(by: orbit.velocity)
-            orbit.velocity = CGPoint(x: orbit.velocity.x * 0.93, y: orbit.velocity.y * 0.93)
+            let step: CGFloat = terminalSurface == nil ? 1 : 0.5
+            let drag = pow(0.93, step)
+            orbit.turn(by: CGPoint(x: orbit.velocity.x * step, y: orbit.velocity.y * step))
+            orbit.velocity = CGPoint(x: orbit.velocity.x * drag, y: orbit.velocity.y * drag)
             applyOrbit(animated: false)
             return
         }
         orbit.velocity = .zero
-        guard !orbit.front, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+        guard terminalSurface == nil, !orbit.front, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               Date().timeIntervalSince(orbit.lastTouched) > 2.5 else { return }
         let time = CACurrentMediaTime()
         phone?.pivot.simdEulerAngles = SIMD3(Float(orbit.pitch + 0.03 * sin(time * 0.5)),
@@ -1820,6 +1983,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     }
 
     @objc func toggleFront() {
+        guard !flat else { return }
         orbit.front.toggle()
         orbit.velocity = .zero
         if orbit.front {
@@ -1843,6 +2007,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     @objc func zoomOut() { magnify(by: 1 / 1.15) }
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleFront) { return !flat }
         guard item.action == #selector(toggleFold) else { return true }
         item.title = pose == .open ? "Fold iPhone Duo" : "Expand iPhone Duo"
         return canFold
@@ -1860,7 +2025,8 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         } else {
             options[.searchMode] = SCNHitTestSearchMode.closest.rawValue
         }
-        guard let hit = phoneView.hitTest(point, options: options).first, glass.contains(hit.node) else { return nil }
+        let hits = terminalSurface?.hitTest(point, options: options) ?? phoneView.hitTest(point, options: options)
+        guard let hit = hits.first, glass.contains(hit.node) else { return nil }
         // The UVs `Phone.mapUVs` gave the glass, (0, 0) at its top left, as stored.
         let uv = hit.textureCoordinates(withMappingChannel: 0)
         let fit = picture
@@ -1898,6 +2064,10 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
                 hid.touch(.down, at: point)
                 return
             }
+        }
+        if flat {
+            dragging = .none
+            return
         }
         if event.clickCount == 2 {
             toggleFront()
@@ -1961,15 +2131,32 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         dragging = .none
     }
 
+    func cancelDrag() {
+        if case .touch(let last) = dragging {
+            if let android, let size = androidSize { androidTouch(android, "UP", at: last, size: size) }
+            else { hid?.touch(.up, at: last) }
+        }
+        if case .marking = dragging {
+            markStart = nil
+            marquee.isHidden = true
+        }
+        dragging = .none
+    }
+
     func scrolled(_ event: NSEvent) {
-        if !event.modifierFlags.contains(.option) {
-            let scale: CGFloat = event.hasPreciseScrollingDeltas ? 0.01 : 0.14
-            magnify(by: exp(event.scrollingDeltaY * scale))
+        scroll(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
+               precise: event.hasPreciseScrollingDeltas, turn: event.modifierFlags.contains(.option))
+    }
+
+    func scroll(dx: CGFloat, dy: CGFloat, precise: Bool, turn: Bool) {
+        if !turn {
+            let scale: CGFloat = precise ? 0.01 : 0.14
+            magnify(by: exp(dy * scale))
             return
         }
         guard !orbit.front else { return }
-        let scale: CGFloat = event.hasPreciseScrollingDeltas ? 0.004 : 0.04
-        orbit.turn(by: CGPoint(x: -event.scrollingDeltaX * scale, y: -event.scrollingDeltaY * scale))
+        let scale: CGFloat = precise ? 0.004 : 0.04
+        orbit.turn(by: CGPoint(x: -dx * scale, y: -dy * scale))
         orbit.velocity = .zero
         applyOrbit(animated: false)
     }
@@ -2069,13 +2256,48 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
             return
         }
         guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+        typeOnDevice(text)
+    }
+
+    func pasteText(_ text: String) {
+        guard !text.isEmpty else { return }
+        if askShown {
+            if let editor = askCard.field.currentEditor() as? NSTextView {
+                editor.insertText(text, replacementRange: editor.selectedRange())
+            } else {
+                askCard.field.stringValue += text
+            }
+        } else {
+            typeOnDevice(text)
+        }
+    }
+
+    private func typeOnDevice(_ text: String) {
         if android != nil { androidAction(["type": ["text": text]]) }
         else { hidAsync { $0.type(text) } }
     }
 
+    func terminalKey(_ name: String, text: String, mods: [String]) {
+        lastInputAt = Date()
+        let key = name.isEmpty ? text : name
+        guard !key.isEmpty else { return }
+        if android != nil {
+            if name.isEmpty && mods.allSatisfy({ $0 == "shift" }) {
+                let typed = mods.contains("shift") ? text.uppercased() : text
+                androidAction(["type": ["text": typed]])
+            } else {
+                androidAction(["key": ["name": (mods + [key]).joined(separator: "+")]])
+            }
+        } else {
+            hidAsync { _ = Driver.press(key: (mods + [key]).joined(separator: "+"), hid: $0) }
+        }
+    }
+
+    private let keyboard = DispatchQueue(label: "leaf.sim.keys", qos: .userInitiated)
+
     func hidAsync(_ work: @escaping (HID) -> Void) {
         guard let hid else { return }
-        DispatchQueue.global(qos: .userInitiated).async { work(hid) }
+        keyboard.async { work(hid) }
     }
 
     // MARK: Starting the simulator
@@ -2085,7 +2307,8 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         showStatus("Starting \(name)…", busy: true)
         let start = Date()
         var lastBootPoll: TimeInterval = -.infinity
-        surfacePoll = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        let rate = terminalSurface == nil ? 60.0 : 120.0
+        surfacePoll = Timer.scheduledTimer(withTimeInterval: 1.0 / rate, repeats: true) { [weak self] _ in
             guard let self, !android.loadingFrame else { return }
             let ready = self.androidReady
             if !ready {
@@ -2215,7 +2438,10 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         var pending = Data()
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
-            if chunk.isEmpty { handle.readabilityHandler = nil; return }
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
             pending.append(chunk)
             var latest: String?
             while let end = pending.firstIndex(of: UInt8(ascii: "\n")) {
@@ -2281,6 +2507,12 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     /// isn't progress (a failure) stays.
     func fadeStatus() {
         guard !spinner.isHidden else { return }
+        if let terminalSurface {
+            status.isHidden = true
+            spinner.stopAnimation(nil)
+            terminalSurface.chromeChanged()
+            return
+        }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.3
             status.animator().alphaValue = 0
@@ -2342,6 +2574,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
             bootFailed = false
             status.isHidden = true
             statusLabel.textColor = .labelColor
+            terminalSurface?.chromeChanged()
         } else if booted {
             fadeStatus()
         }
@@ -2418,7 +2651,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     /// Whether the Duo can open now: iOS's hinge has to move with the
     /// model, or the pane would show the inner screen iOS isn't using.
     /// Folding an open one is always allowed.
-    var canFold: Bool { !didShutDown && pose != nil && !folding && (pose == .open || Simulator.hingeHelper != nil) }
+    var canFold: Bool { !flat && !didShutDown && pose != nil && !folding && (pose == .open || Simulator.hingeHelper != nil) }
 
     func startHinge() {
         guard hingeInput == nil, let pose else { return }
@@ -2561,6 +2794,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
 
     /// One request from `leaf sim`, on the server's thread (see `Driver`).
     func handle(_ request: [String: Any]) -> [String: Any] {
+        if request["identify"] as? Bool == true { return ["ok": udid] }
         if let android {
             let (ready, closed, size) = DispatchQueue.main.sync { (androidReady, didShutDown, androidSize) }
             guard ready else { return Driver.failed(closed ? shutdownMessage : "\(name) is still starting. Wait for its home screen, then try again.") }
@@ -2568,7 +2802,8 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
             let reply = passive ? android.drive(request) : android.input.sync { android.drive(request) }
             let tap = request["tap"] as? [String: Any], swipe = request["swipe"] as? [String: Any]
             if reply["ok"] != nil, let size, let at = (tap?["at"] ?? swipe?["from"]) as? [NSNumber], at.count == 2 {
-                ripple(CGPoint(x: at[0].doubleValue / size.width, y: at[1].doubleValue / size.height))
+                let display = android.displaySize(matching: size)
+                ripple(CGPoint(x: at[0].doubleValue / display.width, y: at[1].doubleValue / display.height))
             }
             return reply
         }
@@ -2698,6 +2933,7 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     }
 
     func tellLeaf(_ request: [String: Any]) -> Bool {
+        if let terminalSurface { return terminalSurface.output.tell(request) }
         guard let data = try? JSONSerialization.data(withJSONObject: request) else { return false }
         do {
             try FileHandle.standardOutput.write(contentsOf: data + Data("\n".utf8))
@@ -2712,6 +2948,11 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     /// leaf's answer to a question, one JSON line.
     func replied(_ line: Data) {
         guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
+        if let op = object["op"] as? String {
+            terminalSurface?.handle(object, op: op)
+            return
+        }
+        defer { terminalSurface?.chromeChanged() }
         if let agent = object["agent"] as? [String: Any] {
             let name = agent["name"] as? String ?? ""
             agentName = name.isEmpty ? "your agent" : name
@@ -2749,7 +2990,11 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
         var pending = Data()
         FileHandle.standardInput.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
-            if chunk.isEmpty { handle.readabilityHandler = nil; return }
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                DispatchQueue.main.async { self?.shutDown() }
+                return
+            }
             pending.append(chunk)
             while let end = pending.firstIndex(of: UInt8(ascii: "\n")) {
                 let line = Data(pending[pending.startIndex..<end])
@@ -2837,8 +3082,15 @@ final class Simulator: PaneController, SCNSceneRendererDelegate, NSTextFieldDele
     }
 
     override func start() {
-        super.start()
-        Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.animate() }
+        if let terminalSurface {
+            phoneView.rendersContinuously = false
+            terminalSurface.start()
+            Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.checkForShutdown() }
+        } else {
+            super.start()
+        }
+        let rate = terminalSurface == nil ? 60.0 : 120.0
+        Timer.scheduledTimer(withTimeInterval: 1.0 / rate, repeats: true) { [weak self] _ in self?.animate() }
             .tolerance = 0.002
         listenToLeaf()
         askWhichAgent()
@@ -3160,7 +3412,6 @@ final class SimulatorDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             return self.simulator.handleRexKey(event) ? nil : event
         }
         simulator.start()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.simulator.takeFocus() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -3234,9 +3485,31 @@ enum SimulatorMain {
             FileHandle.standardError.write(Data("leaf: open the simulator pane with `leaf sim open`.\n".utf8))
             exit(1)
         }
+        let terminal = environment["LEAF_SIM_SURFACE"] == "terminal"
+        let app = NSApplication.shared
+        if terminal {
+            signal(SIGPIPE, SIG_IGN)
+            app.setActivationPolicy(.prohibited)
+            if let dark = environment["LEAF_TERMINAL_DARK"] {
+                app.appearance = NSAppearance(named: dark == "1" ? .darkAqua : .aqua)
+            }
+        }
         let simulator = Simulator(session: session, block: block, udid: udid,
                                   name: environment["LEAF_SIM_NAME"] ?? "Simulator",
                                   runtime: environment["LEAF_SIM_RUNTIME"] ?? "", developerDir: developerDir)
-        PaneApp.run(SimulatorDelegate(simulator: simulator))
+        if terminal {
+            guard let surface = SimSurface(simulator: simulator) else {
+                let output = LeafOutput()
+                _ = output.tell(["failed": ["message": "the simulator needs a Metal device"]])
+                output.queue.sync {}
+                exit(1)
+            }
+            simulator.terminalSurface = surface
+            simulator.applyAppearance()
+            DispatchQueue.main.async { simulator.start() }
+            withExtendedLifetime(simulator) { app.run() }
+        } else {
+            PaneApp.run(SimulatorDelegate(simulator: simulator))
+        }
     }
 }

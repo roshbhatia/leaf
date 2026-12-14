@@ -201,14 +201,23 @@ fn executable_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn find_executable(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+pub(crate) fn find_executable(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+    let resolve = |path: PathBuf| {
+        // Windows accepts an omitted .exe on both explicit paths and bare names.
+        #[cfg(windows)]
+        if path.extension().is_none() {
+            let exe = path.with_extension("exe");
+            if is_executable(&exe) {
+                return Some(exe);
+            }
+        }
+        is_executable(&path).then_some(path)
+    };
     let path = Path::new(name);
     if path.components().count() != 1 || path.file_name() != Some(path.as_os_str()) {
-        return is_executable(path).then(|| path.to_owned());
+        return resolve(path.to_owned());
     }
-    dirs.iter()
-        .map(|dir| dir.join(path))
-        .find(|path| is_executable(path))
+    dirs.iter().find_map(|dir| resolve(dir.join(path)))
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -304,7 +313,7 @@ pub fn deliver(text: &str) -> Result<Agent, AgentFailed> {
         return send_with(Path::new(&sender), &pane, text);
     }
     let host = match crate::host::Host::detect() {
-        None | Some(crate::host::Host::Rex) => return deliver_rex(text),
+        None | Some(crate::host::Host::Rex) => return deliver_rex(text, None),
         Some(host) => host,
     };
     let (pane, command) = match named_pane() {
@@ -645,6 +654,35 @@ fn session_in_whoami(said: &str) -> Result<String, String> {
         .ok_or_else(|| "rex whoami named no session for this pane".to_owned())
 }
 
+/// The rex command line on Windows. The Rex app keeps it beside its own
+/// `rex.exe` as `rex.com`, a console program, which a shell finds first for
+/// `rex`; REX_BIN_DIR there holds only the server.
+#[cfg(windows)]
+pub(crate) fn rex_program() -> Result<PathBuf, String> {
+    if let Some(path) = std::env::var_os("LEAF_REX").filter(|path| !path.is_empty()) {
+        return Ok(PathBuf::from(path));
+    }
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|dir| !dir.is_empty()) {
+        dirs.push(PathBuf::from(local).join("Superlogical").join("Rex"));
+    }
+    for dir in dirs.iter().filter(|dir| !dir.as_os_str().is_empty()) {
+        for name in ["rex.com", "rex.exe"] {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err(
+        "rex isn't on PATH or in %LOCALAPPDATA%\\Superlogical\\Rex. Install Rex, or set LEAF_REX to rex.com."
+            .into(),
+    )
+}
+
+#[cfg(not(windows))]
 pub(crate) fn rex_program() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("LEAF_REX").filter(|path| !path.is_empty()) {
         return Ok(PathBuf::from(path));
@@ -937,6 +975,7 @@ fn start_rex(
     agent: &str,
     text: &str,
     agents: &Agents<'_>,
+    beside: Option<&str>,
 ) -> Result<Agent, AgentFailed> {
     let Some(mut command) = agents.start_command(agent, text) else {
         return Err(AgentFailed::CantStart {
@@ -948,10 +987,7 @@ fn start_rex(
         cause,
     };
     let mut args: Vec<String> = vec!["split".into(), "-s".into(), session.into()];
-    if let Some(own) = std::env::var("REX_BLOCK")
-        .ok()
-        .filter(|own| !own.is_empty())
-    {
+    if let Some(own) = beside.map(str::to_owned).or_else(rex_block) {
         args.extend(["-b".into(), own]);
     }
     if let Ok(dir) = std::env::current_dir() {
@@ -1049,7 +1085,7 @@ fn rex_focus(session: &str) -> (String, String) {
 /// Pastes `text` into the agent pane already open, so the conversation there
 /// goes on. With an agent picked in `leaf agents`, only a pane running it
 /// counts, and with none open, leaf starts it in a new pane, already asked.
-fn deliver_rex(text: &str) -> Result<Agent, AgentFailed> {
+pub(crate) fn deliver_rex(text: &str, beside: Option<&str>) -> Result<Agent, AgentFailed> {
     let session = rex_session().ok_or(AgentFailed::NoTmux)?;
     let config = match config::load() {
         Ok(config) => config,
@@ -1063,7 +1099,7 @@ fn deliver_rex(text: &str) -> Result<Agent, AgentFailed> {
         picked.as_deref(),
     ) {
         (Err(AgentFailed::NoAgent), Some(agent)) => {
-            return start_rex(&session, agent, text, &agents);
+            return start_rex(&session, agent, text, &agents, beside);
         }
         (found, _) => found?,
     };
@@ -1190,6 +1226,38 @@ three",
         assert!(err.to_string().contains("wrong origin"));
         assert!(send_with(Path::new("relative"), "pane:example:7", "x").is_err());
         assert!(send_with(&fixture, "", "x").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explicit_windows_paths_work_with_or_without_exe_outside_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test editor");
+        let exe = path.with_extension("exe");
+        std::fs::write(&exe, "").unwrap();
+        for name in [&path, &exe] {
+            assert_eq!(
+                find_executable(&[], name.to_str().unwrap()),
+                Some(exe.clone())
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_on_the_windows_path_is_found_by_its_name_without_exe() {
+        let dir = std::env::temp_dir().join(format!("leaf-find-exe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("tool.exe"), "").unwrap();
+        let dirs = [dir.clone()];
+        assert_eq!(find_executable(&dirs, "tool"), Some(dir.join("tool.exe")));
+        assert_eq!(
+            find_executable(&dirs, "tool.exe"),
+            Some(dir.join("tool.exe"))
+        );
+        assert_eq!(find_executable(&dirs, "other"), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {

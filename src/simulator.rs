@@ -1,7 +1,7 @@
 //! `leaf sim`: iOS and Android devices on 3D phones in a Rex pane on macOS.
 //! Android Emulator runs through ADB (androidsim.rs).
 //!
-//! The pane is a native helper (src/simulator.swift and src/pane.swift,
+//! The pane is a native helper (src/simulator.swift with src/sim-surface.swift,
 //! compiled by build.rs and embedded here; see src/helper.rs), unpacked with
 //! the iPhone and iPhone Duo models beside it. It boots the device, shows its
 //! live screen and sends touches and keys. It also listens on a Unix socket, one per
@@ -11,12 +11,13 @@
 //! and `launch` go through `simctl`. Snapshots and their refs are in
 //! simsnap.rs.
 //!
-//! Asking about the screen: the helper writes one JSON line per question to
-//! its stdout; this process saves a screenshot, sends the question with its
-//! path to the person's agent and answers on the helper's stdin.
+//! Asking about the screen: the helper sends a JSON object to leaf. Leaf
+//! saves a screenshot, sends the question with its path to the person's
+//! agent, and answers on the helper's stdin.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -35,7 +36,10 @@ const DUO_HINGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaf-duo-hing
 
 const USAGE: &str = "Usage: leaf sim install [--platform ios|android] [--yes]   download the selected platform’s models
        leaf sim list [--json]            installed iOS and Android simulators
-       leaf sim open <udid>              show one in this Rex pane, on a 3D phone
+       leaf sim open [--2d] [--overlay] [--stay-awake] [--turn-screen-off] [--screen-off-timeout <secs>]
+                     [--power-off-on-close] [--scrcpy-arg <key=value>] [udid]
+                                         show one in this pane (3D phone by default, or flat 2D);
+                                         with no udid, the only one installed, or choose by number
        leaf sim info                     the device and its screen size in pixels
        leaf sim snapshot [-i] [--diff]   the screen's elements, each with a ref (@e3) to act on;
                                          -i only what can be acted on, --diff only what changed
@@ -308,19 +312,19 @@ fn ios_devices() -> Result<Vec<Device>, String> {
 }
 
 pub fn devices() -> Result<Vec<Device>, String> {
-    let android = androidsim::avds();
+    let android = androidsim::devices();
     let ios = ios_devices();
     let mut devices = match ios {
         Ok(devices) => devices,
-        Err(_) if android.as_ref().is_ok_and(|avds| !avds.is_empty()) => Vec::new(),
+        Err(_) if android.as_ref().is_ok_and(|devs| !devs.is_empty()) => Vec::new(),
         Err(error) => return Err(format!("{error} For Android, {}", androidsim::SETUP)),
     };
     match android {
-        Ok(avds) => devices.extend(avds.into_iter().map(|avd| Device {
-            udid: format!("{}{}", androidsim::PREFIX, avd.name),
-            name: avd.name,
-            state: if avd.booted { "Booted" } else { "Shutdown" }.into(),
-            runtime: avd.runtime,
+        Ok(devs) => devices.extend(devs.into_iter().map(|dev| Device {
+            udid: dev.udid,
+            name: dev.name,
+            state: if dev.booted { "Booted" } else { "Shutdown" }.into(),
+            runtime: dev.runtime,
             body: Body::Galaxy,
             version: Vec::new(),
         })),
@@ -333,16 +337,29 @@ pub fn devices() -> Result<Vec<Device>, String> {
 
 const NONE_INSTALLED: &str = "No supported simulators are installed. Create an iPhone Duo, iPhone 18 Pro Max or iPhone 17 Pro Max in Xcode, or create an Android phone in Android Studio’s Device Manager.";
 
+const ADB_PANE_PREFIX: &str = "adb-pane-";
+
 fn device_file_key(udid: &str) -> String {
-    if androidsim::name(udid).is_some() {
-        udid.to_owned()
-    } else {
-        udid.to_uppercase()
+    match androidsim::parse_id(udid) {
+        Some(androidsim::DeviceId::Adb(serial)) => {
+            use sha2::{Digest, Sha256};
+
+            // A network serial can be longer than a macOS Unix socket path.
+            let digest = Sha256::digest(serial.as_bytes());
+            let mut key = ADB_PANE_PREFIX.to_owned();
+            for byte in &digest[..12] {
+                use std::fmt::Write as _;
+                let _ = write!(key, "{byte:02x}");
+            }
+            key
+        }
+        Some(androidsim::DeviceId::Emulator(_)) => udid.to_owned(),
+        None => udid.to_uppercase(),
     }
 }
 
 fn android_target(udid: &str) -> Result<androidsim::Target, String> {
-    androidsim::Target::resolve(androidsim::name(udid).ok_or("Invalid Android device id.")?)
+    androidsim::Target::resolve(udid)
 }
 
 /// Where a device's pane listens for `leaf sim` commands.
@@ -366,18 +383,29 @@ fn open_panes() -> Vec<String> {
     };
     let mut udids: Vec<String> = entries
         .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            let udid = path
-                .file_name()?
-                .to_str()?
-                .strip_suffix(".sock")?
-                .to_owned();
-            UnixStream::connect(&path).ok().map(|_| udid)
-        })
+        .filter_map(|entry| pane_device(&entry.path()))
         .collect();
     udids.sort();
     udids
+}
+
+fn pane_device(path: &Path) -> Option<String> {
+    let key = path.file_name()?.to_str()?.strip_suffix(".sock")?;
+    let mut stream = UnixStream::connect(path).ok()?;
+    if !key.starts_with(ADB_PANE_PREFIX) {
+        return Some(key.to_owned());
+    }
+    let timeout = Some(Duration::from_millis(250));
+    stream.set_read_timeout(timeout).ok()?;
+    stream.set_write_timeout(timeout).ok()?;
+    stream.write_all(b"{\"identify\":true}\n").ok()?;
+    let mut reply = String::new();
+    stream.take(1024).read_to_string(&mut reply).ok()?;
+    let Answer::Ok(value) = serde_json::from_str(reply.trim()).ok()? else {
+        return None;
+    };
+    let udid = value.as_str()?;
+    (device_file_key(udid) == key).then(|| udid.to_owned())
 }
 
 /// `--device <udid>` taken out of `args`.
@@ -410,7 +438,7 @@ fn pick_device(named: Option<String>) -> Result<String, String> {
             .ok()
             .filter(|udid| !udid.is_empty())
     }) {
-        if udid.starts_with(androidsim::PREFIX) && androidsim::name(&udid).is_none() {
+        if androidsim::is_android_prefix(&udid) && androidsim::parse_id(&udid).is_none() {
             return Err(
                 "Invalid Android device id. Run `leaf sim list` for the available ids.".into(),
             );
@@ -450,6 +478,44 @@ fn pick_device(named: Option<String>) -> Result<String, String> {
 enum Answer {
     Ok(serde_json::Value),
     Failed { message: String },
+}
+
+/// Windows has no Unix sockets in std and runs no simulator panes, so leaf
+/// there never finds a pane listening.
+#[cfg(windows)]
+struct UnixStream;
+
+#[cfg(windows)]
+impl UnixStream {
+    fn connect(_path: impl AsRef<Path>) -> std::io::Result<Self> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    fn set_read_timeout(&self, _timeout: Option<Duration>) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn set_write_timeout(&self, _timeout: Option<Duration>) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Read for UnixStream {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+#[cfg(windows)]
+impl Write for UnixStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Sends one request to the pane showing `udid` and returns its answer.
@@ -521,7 +587,7 @@ fn drive_once(udid: &str, request: &serde_json::Value) -> Result<serde_json::Val
     if UnixStream::connect(socket_path(udid)?).is_ok() {
         return ask_pane(udid, request);
     }
-    if androidsim::name(udid).is_some() {
+    if androidsim::parse_id(udid).is_some() {
         return android_target(udid)?.drive(udid, request);
     }
     let executable = helper()?;
@@ -614,7 +680,7 @@ fn save_snapshot(udid: &str, snapshot: &Snapshot) -> Result<(), String> {
 /// saving the next, so two commands at once can't hand out the same ref.
 /// Released when dropped.
 fn lock_snapshots(udid: &str) -> Result<std::fs::File, String> {
-    let path = socket_dir()?.join(format!("{}.snapshot.lock", udid.to_uppercase()));
+    let path = socket_dir()?.join(format!("{}.snapshot.lock", device_file_key(udid)));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
@@ -751,7 +817,7 @@ fn parse_apps(json: &str) -> Result<Vec<App>, String> {
 }
 
 fn apps(udid: &str) -> Result<Vec<App>, String> {
-    if androidsim::name(udid).is_some() {
+    if androidsim::parse_id(udid).is_some() {
         return Ok(android_target(udid)?
             .apps()?
             .into_iter()
@@ -843,7 +909,7 @@ fn screenshot(udid: &str, path: Option<&str>) -> Result<PathBuf, String> {
             dir.join(format!("{udid}-{stamp}.png"))
         }
     };
-    if androidsim::name(udid).is_some() {
+    if androidsim::parse_id(udid).is_some() {
         androidsim::write_screenshot(udid, &target)?;
         return Ok(target);
     }
@@ -1044,15 +1110,147 @@ fn helper() -> Result<PathBuf, String> {
     Ok(dir.join("leaf-sim-host"))
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct OpenOptions {
+    overlay: bool,
+    flat: bool,
+    stay_awake: bool,
+    turn_screen_off: bool,
+    screen_off_timeout: Option<u64>,
+    power_off_on_close: bool,
+    scrcpy_args: Vec<String>,
+}
+
+fn scrcpy_timeout(raw: &str) -> Result<u64, SimError> {
+    let seconds = raw.parse::<u64>().map_err(|_| SimError::Usage)?;
+    let max = crate::config::SimulatorConfig::MAX_SCREEN_OFF_SECONDS;
+    if seconds > max {
+        return Err(SimError::Message(format!(
+            "--screen-off-timeout must be at most {max} seconds."
+        )));
+    }
+    Ok(seconds)
+}
+
+/// The arguments of `leaf sim open`: at most one device plus optional flags
+/// (`--overlay`, `--2d`, `--stay-awake`, `--turn-screen-off`, `--screen-off-timeout`,
+/// `--power-off-on-close`, `--scrcpy-arg`), in any order.
+fn open_args<'a>(args: &[&'a str]) -> Result<(OpenOptions, Option<&'a str>), SimError> {
+    let mut opts = OpenOptions::default();
+    let mut udid = None;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i];
+        if arg == "--overlay" {
+            if opts.overlay {
+                return Err(SimError::Usage);
+            }
+            opts.overlay = true;
+        } else if arg == "--2d" || arg == "--flat" {
+            if opts.flat {
+                return Err(SimError::Usage);
+            }
+            opts.flat = true;
+        } else if arg == "--stay-awake" || arg == "-w" {
+            opts.stay_awake = true;
+        } else if arg == "--turn-screen-off" || arg == "-S" {
+            opts.turn_screen_off = true;
+        } else if arg == "--power-off-on-close" {
+            opts.power_off_on_close = true;
+        } else if arg == "--screen-off-timeout" {
+            i += 1;
+            let raw = args.get(i).ok_or(SimError::Usage)?;
+            opts.screen_off_timeout = Some(scrcpy_timeout(raw)?);
+        } else if let Some(raw) = arg.strip_prefix("--screen-off-timeout=") {
+            opts.screen_off_timeout = Some(scrcpy_timeout(raw)?);
+        } else if arg == "--scrcpy-arg" {
+            i += 1;
+            let raw = args.get(i).ok_or(SimError::Usage)?;
+            crate::config::SimulatorConfig::check_scrcpy_arg(raw)?;
+            opts.scrcpy_args.push((*raw).to_owned());
+        } else if let Some(raw) = arg.strip_prefix("--scrcpy-arg=") {
+            crate::config::SimulatorConfig::check_scrcpy_arg(raw)?;
+            opts.scrcpy_args.push(raw.to_owned());
+        } else if arg.starts_with('-') || udid.is_some() {
+            return Err(SimError::Usage);
+        } else {
+            udid = Some(arg);
+        }
+        i += 1;
+    }
+    Ok((opts, udid))
+}
+
+/// The simulators `leaf sim open` offers when none is named, those running
+/// first.
+fn open_choices() -> Result<Vec<Device>, String> {
+    let mut devices = devices()?;
+    devices.sort_by_key(|device| !device.booted());
+    Ok(devices)
+}
+
+/// The device `leaf sim open` shows when none is named: the only one there
+/// is, or the one `input` numbers on the list written to `out`. A Rex
+/// palette opens this in a pane on a remote host, where it can't list them.
+fn choose_device(
+    devices: &[Device],
+    mut input: impl BufRead,
+    mut out: impl Write,
+) -> Result<String, String> {
+    match devices {
+        [] => Err(NONE_INSTALLED.into()),
+        [only] => Ok(only.udid.clone()),
+        many => {
+            let write =
+                |error: std::io::Error| format!("couldn't write the list of simulators ({error}).");
+            writeln!(out, "Open which simulator?").map_err(write)?;
+            for (at, device) in many.iter().enumerate() {
+                let state = if device.booted() { ", running" } else { "" };
+                writeln!(
+                    out,
+                    "  {}) {} ({}{state})",
+                    at + 1,
+                    device.name,
+                    device.runtime
+                )
+                .map_err(write)?;
+            }
+            write!(out, "Number: ")
+                .and_then(|()| out.flush())
+                .map_err(write)?;
+            let mut line = String::new();
+            input
+                .read_line(&mut line)
+                .map_err(|error| format!("couldn't read your answer ({error})."))?;
+            let answer = line.trim();
+            answer
+                .parse::<usize>()
+                .ok()
+                .and_then(|number| many.get(number.checked_sub(1)?))
+                .map(|device| device.udid.clone())
+                .ok_or_else(|| format!("`{answer}` isn't one of the numbers listed. Run `leaf sim open` again, or give an id from `leaf sim list`."))
+        }
+    }
+}
+
 /// `leaf sim open <udid>`: the device in this Rex pane until it closes.
-fn open(udid: &str) -> Result<(), String> {
+fn open(
+    udid: &str,
+    options: OpenOptions,
+    sim_cfg: crate::config::SimulatorConfig,
+) -> Result<(), String> {
+    let overlay = options.overlay;
+    const KITTY_REQUIRED: &str = "the simulator needs a Kitty graphics terminal such as Rex. In Rex, `leaf sim open --overlay <udid>` can use a floating window instead.";
+    if !overlay && (!std::io::stdin().is_terminal() || !std::io::stdout().is_terminal()) {
+        return Err(KITTY_REQUIRED.into());
+    }
     let Some(block) = crate::agent::rex_block() else {
         return Err("open the simulator from a Rex pane, or with Leaf: Open Simulator… in Rex's command palette.".into());
     };
     // Newer Rex sets only REX_BLOCK in a pane; the helper needs the session too.
     let session = crate::agent::rex_session_api_id()
         .map_err(|error| format!("couldn't find this pane's Rex session: {error}"))?;
-    let android = udid.starts_with(androidsim::PREFIX);
+    let android = androidsim::is_android_prefix(udid);
     let listed = if android { devices()? } else { ios_devices()? };
     if listed.is_empty() {
         return Err(NONE_INSTALLED.into());
@@ -1076,10 +1274,18 @@ fn open(udid: &str) -> Result<(), String> {
             device.name
         ));
     }
-    let model = crate::simmodels::path(device.body.model())?.ok_or_else(|| {
-        format!("The {} model is missing. Run `leaf sim install --platform {}`, then open the simulator again.",
-            device.platform().name(), device.platform().name().to_ascii_lowercase())
-    })?;
+    let flat = sim_cfg.flat || options.flat;
+    let model = if flat {
+        None
+    } else {
+        Some(crate::simmodels::path(device.body.model())?.ok_or_else(|| {
+            format!(
+                "The {} model is missing. Run `leaf sim install --platform {}`, then open the simulator again (or pass `--2d` for a flat screen).",
+                device.platform().name(),
+                device.platform().name().to_ascii_lowercase()
+            )
+        })?)
+    };
     let executable = helper()?;
     let rex = crate::agent::rex_program()?;
     let mut command = Command::new(&executable);
@@ -1097,12 +1303,47 @@ fn open(udid: &str) -> Result<(), String> {
         .env("LEAF_SIM_NAME", &device.name)
         .env("LEAF_SIM_RUNTIME", &device.runtime)
         .env("LEAF_SIM_SOCKET", &socket)
-        .env("LEAF_SIM_MODEL", model)
+        .env_remove("LEAF_SIM_MODEL")
+        .env_remove("LEAF_SIM_FLAT")
         .env_remove("LEAF_SIM_ADB")
-        .env_remove("LEAF_SIM_ANDROID_SERIAL");
+        .env_remove("LEAF_SIM_ANDROID_SERIAL")
+        .env_remove("LEAF_SIM_SCRCPY_STAY_AWAKE")
+        .env_remove("LEAF_SIM_SCRCPY_TURN_SCREEN_OFF")
+        .env_remove("LEAF_SIM_SCRCPY_SCREEN_OFF_TIMEOUT")
+        .env_remove("LEAF_SIM_SCRCPY_POWER_OFF_ON_CLOSE")
+        .env_remove("LEAF_SIM_SCRCPY_ARGS");
+    let stay_awake = sim_cfg.stay_awake || options.stay_awake;
+    let turn_screen_off = sim_cfg.turn_screen_off || options.turn_screen_off;
+    let screen_off_timeout = options.screen_off_timeout.or(sim_cfg.screen_off_timeout);
+    let power_off_on_close = sim_cfg.power_off_on_close || options.power_off_on_close;
+    let mut scrcpy_args = sim_cfg.scrcpy_args;
+    scrcpy_args.extend(options.scrcpy_args);
+    if stay_awake {
+        command.env("LEAF_SIM_SCRCPY_STAY_AWAKE", "1");
+    }
+    if turn_screen_off {
+        command.env("LEAF_SIM_SCRCPY_TURN_SCREEN_OFF", "1");
+    }
+    if let Some(secs) = screen_off_timeout {
+        command.env(
+            "LEAF_SIM_SCRCPY_SCREEN_OFF_TIMEOUT",
+            (secs * 1000).to_string(),
+        );
+    }
+    if power_off_on_close {
+        command.env("LEAF_SIM_SCRCPY_POWER_OFF_ON_CLOSE", "1");
+    }
+    if !scrcpy_args.is_empty() {
+        command.env("LEAF_SIM_SCRCPY_ARGS", scrcpy_args.join("\n"));
+    }
+    if flat {
+        command.env("LEAF_SIM_FLAT", "1");
+    } else if let Some(model) = model {
+        command.env("LEAF_SIM_MODEL", model);
+    }
     // Hold the Android boot guard until the pane exits.
-    let _android_boot = if let Some(name) = androidsim::name(&device.udid) {
-        let boot = androidsim::Boot::open(name, &socket_dir()?)?;
+    let android_boot = if androidsim::parse_id(&device.udid).is_some() {
+        let boot = androidsim::Boot::open(&device.udid, &socket_dir()?)?;
         command
             .env("LEAF_SIM_ADB", &boot.target.adb)
             .env("LEAF_SIM_ANDROID_SERIAL", &boot.target.serial)
@@ -1120,13 +1361,36 @@ fn open(udid: &str) -> Result<(), String> {
     } else {
         command.env_remove("LEAF_SIM_DUO");
     }
+    if !overlay {
+        let title = format!("leaf sim · {}", device.name)
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>();
+        let log = crate::browserlog::BrowserLog::from_variable("LEAF_SIM_LOG");
+        command
+            .env("LEAF_SIM_SURFACE", "terminal")
+            .stderr(log.helper_stderr().map_or_else(Stdio::null, Stdio::from));
+        return crate::browserview::run_helper(
+            command,
+            &title,
+            crate::browserview::Pane::Simulator,
+            std::sync::Arc::new(move |line| serde_json::to_string(&answer(&device, line)).ok()),
+            |pid| android_boot.as_ref().map_or(Ok(()), |boot| boot.guard(pid)),
+            &log,
+        )
+        .map_err(|e| match e {
+            crate::browserview::ViewFailed::NoGraphics => KITTY_REQUIRED.into(),
+            other => other.to_string(),
+        });
+    }
+    command.env_remove("LEAF_SIM_SURFACE");
     let mut child = command.spawn().map_err(|e| {
         format!(
             "couldn't start the simulator pane at {} ({e}).",
             executable.display()
         )
     })?;
-    if let Some(boot) = &_android_boot {
+    if let Some(boot) = &android_boot {
         // Rex may kill this process with the pane, so a guardian outside it
         // shuts the emulator down once the helper exits.
         if let Err(error) = boot.guard(child.id()) {
@@ -1208,17 +1472,20 @@ fn command(args: &[String]) -> Result<(), SimError> {
             Ok(crate::simmodels::install(platform, yes).map_err(String::from)?)
         }
         #[cfg(target_os = "macos")]
-        ["--android-frames", udid] => {
-            let avd = androidsim::name(udid).ok_or(SimError::Usage)?;
-            Ok(crate::androidgrpc::frames(avd)?)
-        }
+        ["--android-frames", udid] => match androidsim::parse_id(udid) {
+            Some(androidsim::DeviceId::Emulator(avd)) => Ok(crate::androidgrpc::frames(avd)?),
+            Some(androidsim::DeviceId::Adb(_)) => Err(SimError::Message(
+                "no gRPC frame stream for non-emulator ADB devices".into(),
+            )),
+            None => Err(SimError::Usage),
+        },
         ["--android-guard", udid, serial, pid] => {
             let avd = androidsim::name(udid).ok_or(SimError::Usage)?;
             let pid = pid.parse().map_err(|_| SimError::Usage)?;
             androidsim::guard(avd, serial, pid, &socket_dir()?);
             Ok(())
         }
-        ["--android-drive", udid] if androidsim::name(udid).is_some() => {
+        ["--android-drive", udid] if androidsim::parse_id(udid).is_some() => {
             let reply = match androidsim::pane_drive(udid) {
                 Ok(value) => serde_json::json!({ "ok": value }),
                 Err(message) => serde_json::json!({ "failed": { "message": message } }),
@@ -1226,7 +1493,19 @@ fn command(args: &[String]) -> Result<(), SimError> {
             println!("{reply}");
             Ok(())
         }
-        ["open", udid] => Ok(open(udid)?),
+        ["open", rest @ ..] => {
+            let (options, udid) = open_args(rest)?;
+            let sim_cfg = crate::config::load()
+                .map_err(|error| error.to_string())?
+                .simulator;
+            let udid = match udid {
+                Some(udid) => udid.to_owned(),
+                None => {
+                    choose_device(&open_choices()?, std::io::stdin().lock(), std::io::stderr())?
+                }
+            };
+            Ok(open(&udid, options, sim_cfg)?)
+        }
         // Unpack the helper and print where, so a release can prove the
         // pane it ships runs, outside Rex.
         ["--check"] => {
@@ -1354,7 +1633,7 @@ fn command(args: &[String]) -> Result<(), SimError> {
             // typed leaves what was there.
             let udid = pick_device(named)?;
             let text = text.join(" ");
-            let skipped = if androidsim::name(&udid).is_some() {
+            let skipped = if androidsim::parse_id(&udid).is_some() {
                 androidsim::validate_text(&text)?;
                 Vec::new()
             } else {
@@ -1422,7 +1701,7 @@ fn command(args: &[String]) -> Result<(), SimError> {
             for app in apps(&udid)? {
                 let mark = if app.user {
                     ""
-                } else if androidsim::name(&udid).is_some() {
+                } else if androidsim::parse_id(&udid).is_some() {
                     "  (Android)"
                 } else {
                     "  (iOS)"
@@ -1433,7 +1712,7 @@ fn command(args: &[String]) -> Result<(), SimError> {
         }
         ["open-url", url] => {
             let udid = pick_device(named)?;
-            if androidsim::name(&udid).is_some() {
+            if androidsim::parse_id(&udid).is_some() {
                 android_target(&udid)?.open_url(url)?;
             } else {
                 simctl(&["openurl", &udid, url])?;
@@ -1445,7 +1724,7 @@ fn command(args: &[String]) -> Result<(), SimError> {
             let udid = pick_device(named)?;
             let installed = apps(&udid)?;
             let bundle = bundle_for(&name.join(" "), &installed)?;
-            if androidsim::name(&udid).is_some() {
+            if androidsim::parse_id(&udid).is_some() {
                 android_target(&udid)?.launch(&bundle)?;
                 acted(&udid);
                 return Ok(());
@@ -1542,6 +1821,36 @@ fn install_options(options: &[&str]) -> Result<(Option<Platform>, bool), SimErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn long_adb_ids_use_short_socket_names_and_keep_their_device_identity() {
+        use std::os::unix::net::UnixListener;
+
+        let serial = format!("adb-{}.example:5555", "test".repeat(35));
+        let key = device_file_key(&serial);
+        let other = format!("{serial}1");
+        assert_ne!(key, device_file_key(&other));
+        assert!(format!("/Users/alice/Library/Caches/leaf/sim/{key}.sock").len() < 104);
+
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let path = dir.path().join(format!("{key}.sock"));
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            use std::io::BufRead;
+
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            std::io::BufReader::new(&mut stream)
+                .read_line(&mut request)
+                .unwrap();
+            assert_eq!(request, "{\"identify\":true}\n");
+            writeln!(stream, "{}", serde_json::json!({ "ok": serial })).unwrap();
+            serial
+        });
+        let found = pane_device(&path).unwrap();
+        assert_eq!(found, server.join().unwrap());
+    }
 
     #[test]
     fn install_accepts_an_explicit_platform_or_keeps_the_default() {
@@ -1740,6 +2049,127 @@ mod tests {
             body: Body::ProMax17,
             version: vec![26, 1],
         }
+    }
+
+    #[test]
+    fn open_takes_at_most_one_device_and_one_overlay_in_any_order() {
+        let plain = OpenOptions::default();
+        let overlay = OpenOptions {
+            overlay: true,
+            ..OpenOptions::default()
+        };
+        assert_eq!(open_args(&["ABC"]).ok(), Some((plain.clone(), Some("ABC"))));
+        assert_eq!(open_args(&[]).ok(), Some((plain.clone(), None)));
+        assert_eq!(
+            open_args(&["--overlay", "ABC"]).ok(),
+            Some((overlay.clone(), Some("ABC")))
+        );
+        assert_eq!(
+            open_args(&["ABC", "--overlay"]).ok(),
+            Some((overlay.clone(), Some("ABC")))
+        );
+        assert_eq!(open_args(&["--overlay"]).ok(), Some((overlay, None)));
+        assert_eq!(
+            open_args(&["ABC", "--flat"]).ok(),
+            Some((
+                OpenOptions {
+                    flat: true,
+                    ..OpenOptions::default()
+                },
+                Some("ABC")
+            ))
+        );
+        assert_eq!(
+            open_args(&[
+                "--stay-awake",
+                "--turn-screen-off",
+                "--screen-off-timeout",
+                "600",
+                "--power-off-on-close",
+                "--scrcpy-arg",
+                "show_touches=true",
+                "adb-123",
+            ])
+            .ok(),
+            Some((
+                OpenOptions {
+                    overlay: false,
+                    stay_awake: true,
+                    turn_screen_off: true,
+                    screen_off_timeout: Some(600),
+                    power_off_on_close: true,
+                    flat: false,
+                    scrcpy_args: vec!["show_touches=true".into()],
+                },
+                Some("adb-123")
+            ))
+        );
+        assert_eq!(
+            open_args(&[
+                "-w",
+                "-S",
+                "--screen-off-timeout=120",
+                "--scrcpy-arg=max_fps=30"
+            ])
+            .ok(),
+            Some((
+                OpenOptions {
+                    overlay: false,
+                    stay_awake: true,
+                    turn_screen_off: true,
+                    screen_off_timeout: Some(120),
+                    power_off_on_close: false,
+                    flat: false,
+                    scrcpy_args: vec!["max_fps=30".into()],
+                },
+                None
+            ))
+        );
+        for bad in [
+            &["--overlay", "--overlay", "ABC"][..],
+            &["--2d", "--flat", "ABC"],
+            &["ABC", "DEF"],
+            &["--surface", "ABC"],
+            &["--screen-off-timeout", "abc"],
+        ] {
+            assert_eq!(open_args(bad), Err(SimError::Usage), "{bad:?}");
+        }
+        assert!(matches!(
+            open_args(&["--scrcpy-arg", "bad;rm"]),
+            Err(SimError::Message(_))
+        ));
+    }
+
+    #[test]
+    fn open_with_no_device_takes_the_only_one_and_asks_which_when_there_are_several() {
+        let phone = |udid: &str, name: &str, state: &str| Device {
+            udid: udid.into(),
+            name: name.into(),
+            state: state.into(),
+            ..device()
+        };
+        let phones = [
+            phone("A1", "iPhone 18 Pro Max", "Shutdown"),
+            phone("B2", "iPhone 17 Pro Max", "Booted"),
+        ];
+        let ask = |devices: &[Device], answer: &str| {
+            let mut shown = Vec::new();
+            let chosen = choose_device(devices, answer.as_bytes(), &mut shown);
+            (chosen, String::from_utf8(shown).unwrap())
+        };
+        assert_eq!(ask(&phones[..1], "").0, Ok("A1".into()));
+        let (chosen, shown) = ask(&phones, "2\n");
+        assert_eq!(chosen, Ok("B2".into()));
+        assert!(shown.contains("1) iPhone 18 Pro Max (iOS 26.1)"));
+        assert!(shown.contains("2) iPhone 17 Pro Max (iOS 26.1, running)"));
+        for bad in ["", "0", "3", "two"] {
+            let (chosen, _) = ask(&phones, bad);
+            assert!(
+                chosen.is_err_and(|e| e.contains("isn't one of the numbers")),
+                "{bad:?}"
+            );
+        }
+        assert!(ask(&[], "").0.is_err());
     }
 
     #[test]

@@ -20,6 +20,7 @@ use std::process::ExitCode;
 use serde_json::{Map, Value, json};
 
 use crate::agent;
+use crate::config::atomic_write;
 use crate::margin::{self, Opened, Reply};
 use crate::plugin::fnv1a;
 use crate::review::{Outcome, Verdict};
@@ -208,7 +209,7 @@ fn hook_command(exe: &Path, agent: Agent) -> String {
     format!("{} hook {} # {MARK}", shell_quote(exe), agent.word())
 }
 
-fn shell_quote(path: &Path) -> String {
+pub(crate) fn shell_quote(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
 }
 
@@ -392,35 +393,6 @@ fn apply(change: &FileChange) -> Result<(), String> {
     atomic_write(path, &change.after).map_err(fail)
 }
 
-/// Replaces `path` through a temporary file, so a failed write leaves the old
-/// text whole. A symlinked config is written at its target, keeping the link,
-/// and a read-only one is refused as a plain write would be.
-fn atomic_write(path: &Path, text: &str) -> std::io::Result<()> {
-    let target = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => fs::canonicalize(path)?,
-        _ => path.to_path_buf(),
-    };
-    let path = target.as_path();
-    if fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "the file is read-only",
-        ));
-    }
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "leaf".to_owned());
-    let temp = path.with_file_name(format!(".{name}.leaf-{}.tmp", std::process::id()));
-    fs::write(&temp, text)?;
-    if let Ok(meta) = fs::metadata(path) {
-        let _ = fs::set_permissions(&temp, meta.permissions());
-    }
-    fs::rename(&temp, path).inspect_err(|_| {
-        let _ = fs::remove_file(&temp);
-    })
-}
-
 fn confirm(question: &str) -> bool {
     if !std::io::stdin().is_terminal() {
         return false;
@@ -448,7 +420,7 @@ and OpenCode. Each gets the leaf skills, and a hook where it has one.
 setup      shows what will change, asks once, then does it
            (--yes doesn't ask, --dry-run only shows)
 skill      prints one skill to stdout, for agents that take a file:
-           leaf, leaf-plan, leaf-review, leaf-config or leaf-sim";
+           leaf, leaf-plan, leaf-review, leaf-config, leaf-sim or leaf-design";
 
 const HOOK_USAGE: &str = "Usage: leaf hook <agent>
 
@@ -496,7 +468,7 @@ fn skill(args: &[String]) -> ExitCode {
         },
         _ => {
             eprintln!(
-                "leaf: name the skill to print: leaf, leaf-plan, leaf-review, leaf-config or leaf-sim."
+                "leaf: name the skill to print: leaf, leaf-plan, leaf-review, leaf-config, leaf-sim or leaf-design."
             );
             ExitCode::from(2)
         }

@@ -1,6 +1,7 @@
 # Installs leaf on Windows from its GitHub releases:
 #
-#   irm https://leaf.dipxsy.app/install.ps1 | iex
+#   $env:LEAF_VERSION = "0.21.2-sysinit.1"
+#   .\site\public\install.ps1
 #
 # Settings, as environment variables:
 #   $env:LEAF_VERSION = "0.22.0"        a release other than the newest
@@ -18,7 +19,7 @@ function Install-Leaf {
   $ProgressPreference = 'SilentlyContinue'
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-  $repo = 'DeepanshuMishraa/leaf'
+  $repo = 'roshbhatia/leaf'
   $target = 'x86_64-pc-windows-msvc'
 
   function Fail($message) { throw "leaf install: $message" }

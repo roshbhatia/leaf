@@ -2,7 +2,7 @@
 
 ## 0.21.2-sysinit.1
 
-This fork includes the upstream 0.21.2 changes below. Selected text still goes back to the terminal pane that opened Leaf.
+- Includes the upstream 0.21.2 changes below and keeps selection replies in the terminal pane that opened Leaf.
 
 ## 0.21.2
 

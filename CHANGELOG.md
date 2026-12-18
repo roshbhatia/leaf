@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.0-sysinit.2
 
 - Includes the upstream 0.22.0 changes and keeps selection replies in the terminal pane that opened Leaf.
 

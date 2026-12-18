@@ -1181,7 +1181,8 @@ mod tests {
 
     #[test]
     fn sender_receives_the_pane_and_literal_stdin() {
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/origin-sender.sh");
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/origin-sender.sh");
         let found = send_with(
             &fixture,
             "pane:example:7",

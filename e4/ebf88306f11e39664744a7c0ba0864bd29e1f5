@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_69e4ab91cf70d4::t_bbc3b6a9d46e33 3
+Cargo.lock
+  s_69e4ab91cf70d4::t_f86d71541b1962 2027,2093,2100,2107,2131,2142
+Cargo.toml
+  s_69e4ab91cf70d4::t_9ee03d9aed7c57 7
+extensions/builtin/agents/agent.rs
+  s_69e4ab91cf70d4::t_e5d1226cd9702b 1184-1185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4ebf88306f11e39664744a7c0ba0864bd29e1f5",
+  "prompts": {},
+  "sessions": {
+    "s_69e4ab91cf70d4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25295-0593-7470-b711-4bf8a0895b09",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Roshan Bhatia <rshnbhatia@gmail.com>"
+    }
+  }
+}

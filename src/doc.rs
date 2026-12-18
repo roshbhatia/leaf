@@ -14,7 +14,31 @@ pub const WATCH_TICK: Duration = Duration::from_millis(250);
 pub const LIVE_TICK: Duration = Duration::from_millis(30);
 const RETRY: Duration = Duration::from_secs(5);
 
-type Stamp = (SystemTime, u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    modified: SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    #[cfg(windows)]
+    created: Option<SystemTime>,
+}
+
+impl Stamp {
+    pub(crate) fn from_metadata(meta: &std::fs::Metadata) -> Option<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+
+        Some(Self {
+            modified: meta.modified().ok()?,
+            len: meta.len(),
+            #[cfg(unix)]
+            identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+            #[cfg(windows)]
+            created: meta.created().ok(),
+        })
+    }
+}
 
 pub struct Watch {
     path: PathBuf,
@@ -33,9 +57,8 @@ pub struct Watch {
     format: Option<crate::format::Format>,
 }
 
-fn stamp(path: &Path) -> Option<Stamp> {
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.modified().ok()?, meta.len()))
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
+    Stamp::from_metadata(&std::fs::metadata(path).ok()?)
 }
 
 impl Watch {
@@ -88,8 +111,12 @@ impl Watch {
     /// rather than taken as ours, since someone else may have written it
     /// right after; the reader drops it when it matches what it wrote.
     pub fn saved(&mut self) {
-        self.loaded = None;
+        self.invalidate();
         self.failed = None;
+    }
+
+    pub fn invalidate(&mut self) {
+        self.loaded = None;
     }
 
     pub fn read<T, E>(&mut self, load: impl FnOnce(&Path) -> Result<T, E>) -> Option<T> {
@@ -176,6 +203,13 @@ pub enum ImageRef<'a> {
 pub trait Source {
     /// Markdown of the page at `index` (0-based).
     fn page(&self, index: usize) -> Rc<str>;
+    /// False only when the source can rule out a match without laying out the page.
+    fn may_contain(&self, _index: usize, _query: &crate::find::Query) -> bool {
+        true
+    }
+    fn stale(&self) -> bool {
+        false
+    }
     /// Pixel size of an embedded image, known without decoding it.
     fn image_size(&self, id: &str) -> Option<(u32, u32)>;
     /// The pixels of an embedded image, at most `width` pixels wide, or `None`
@@ -293,6 +327,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn invalidating_a_stale_index_reloads_an_unchanged_stamp_but_respects_failed_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("input.log");
+        std::fs::write(&path, "text").unwrap();
+        let mut watch = Watch::live(path);
+        watch.tick = Duration::ZERO;
+        assert!(watch.read(|_| Ok::<_, ()>(())).is_none());
+        watch.invalidate();
+        assert!(watch.read(|_| Err::<(), _>("busy")).is_none());
+        watch.invalidate();
+        assert!(watch.read(|_| Ok::<_, ()>(())).is_none());
+        watch.failed.as_mut().unwrap().1 -= RETRY;
+        assert!(watch.read(|_| Ok::<_, ()>(())).is_some());
+        assert!(watch.read(|_| Ok::<_, ()>(())).is_none());
+    }
+
+    #[test]
     fn watched_files_settle_and_failed_reads_retry() {
         let path = std::env::temp_dir().join(format!("leaf-watch-{}", std::process::id()));
         std::fs::write(&path, "old").unwrap();
@@ -374,9 +425,26 @@ mod tests {
 
     #[test]
     fn paged_reloads_commit_only_successful_current_versions() {
+        crate::pdf::register_backend(crate::pdf::Backend {
+            open: |path| {
+                let bytes = std::fs::read(path).map_err(|e| crate::pdf::PdfOpenFailed {
+                    message: e.to_string(),
+                })?;
+                if !bytes.starts_with(b"PK") {
+                    return Err(crate::pdf::PdfOpenFailed {
+                        message: "invalid epub".into(),
+                    });
+                }
+                Ok(Doc::whole("Test Book", "Chapter One"))
+            },
+            from_bytes: |_, _, title| Ok(Doc::whole(title, "")),
+        });
         let path =
             std::env::temp_dir().join(format!("leaf-watch-paged-{}.epub", std::process::id()));
-        let sample = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/sample.epub"));
+        let sample = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/sample.epub"
+        ));
         std::fs::copy(sample, &path).unwrap();
         let mut watch = Watch::new(path.clone());
         let original = watch.loaded;

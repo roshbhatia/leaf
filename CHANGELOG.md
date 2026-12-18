@@ -1,8 +1,60 @@
 # Changelog
 
-## 0.21.2-sysinit.1
+## Unreleased
 
-- Includes the upstream 0.21.2 changes below and keeps selection replies in the terminal pane that opened Leaf.
+- Includes the upstream 0.22.0 changes and keeps selection replies in the terminal pane that opened Leaf.
+
+- The Markdown reader renders local and inline SVGs at the displayed width, up to the existing size limit (#199).
+- `[reader] pdf = "browser"` and `[reader] html = "browser"` in `config.toml` open local PDF and HTML files in `leaf browser`, which keeps tables, columns and page layout, instead of the reader. `leaf <file>`, `leaf open <file>`, the home screen and **Leaf: Open Document…** in Rex follow them. `leaf open --browser FILE` and `leaf open --reader FILE` pick the viewer for one file. A Rex pane comes back in the same viewer after a restart, and `leaf rex install` trusts the flag forms (#197).
+- A clean `cargo build` compiles the app alongside the PDF and 3D libraries. To install from source, run `cargo install leaf-reader --locked --git https://github.com/DeepanshuMishraa/leaf` (#191).
+- Rex uses the remote host's Cargo registry by default. Set `LEAF_REX_INSTALL_SOURCE=github-first` on the host to try the latest release tag first, or `LEAF_REX_INSTALL_SOURCE=none` to prevent automatic installs (#191).
+- `leaf open` recognizes Ogre models in `.mesh.xml` files and leaves other XML in Reader. Use `leaf open --model FILE` to select Models yourself (#191).
+- A community extension can list `[[prompts]]` in `extension.toml`. Its Rex action asks each question in the palette with `rex.ui.input`, or `rex.ui.pick` when it has `choices`, and passes each answer as `--<name> <answer>`.
+- A community extension can send `progress` (0 to 100) beside `text`. In a Rex pane its view reports Program Status (OSC 7501) as `leaf/extension`: working with that progress, then done or error. Rex shows it on the tab, in the sidebar's activity and in notifications.
+- The optional `ytdl` community extension downloads a YouTube video as mp4 or mp3, whole or a clip, with yt-dlp and ffmpeg. **Leaf: Ytdl** asks for the URL, start, end and format.
+- `leaf config translate` prints a `[translate]` table to copy. In the reader, `w` and the `?` help screen name it when translation isn't set up, and `leaf config check` warns when the `key_env` variable holds nothing (#194).
+- `[translate]` takes `key`: the API key itself, or `$NAME` to read it from an environment variable. `key_env` still works. Remove a written-out key before you share `config.toml`. Errors in a file with translation settings name the line without quoting it. `leaf sim install` keeps the permissions of `config.toml` when it edits it (#195).
+
+## 0.22.0
+
+- Leaf panes come back after the Rex server restarts. Every view reports how to open it again with Program Resume (OSC 7577), including community commands, and quitting clears the report. `leaf review`, `leaf plan`, agent commands and commands that change something don't come back. `leaf rex install` adds Rex trust rules for the common commands. Add `resume = false` to its `setup` call to leave them out, and updates keep it (#190).
+- Search the [Leaf guides](https://leaf.dipxsy.app/docs) and use **Copy prompt** to give an AI assistant the full guide. The site follows your device’s light or dark theme.
+- Browse screenshots and commands at [leaf.dipxsy.app](https://leaf.dipxsy.app/). Search [Rex plugin actions](https://leaf.dipxsy.app/#rex) to open their guides. The [extensions section](https://leaf.dipxsy.app/#extensions) shows `leaf extension manage` and the optional Clock example.
+- Installing a community extension adds a command and a Rex action, such as `leaf clock` and **Leaf: Clock**. Use `leaf open clock` for a file with the same name. `leaf open extensions` opens the manager (#188).
+- `leaf agent setup` installs the `leaf-extensions` skill. It shows coding agents how to write, test and submit a community command. `leaf agent skill leaf-extensions` prints it (#188).
+- `leaf extension manage` lets you search, disable and enable built-in tools. New installs include all supported tools by default. Set `LEAF_PROFILE=reader` for just the reader or `LEAF_PROFILE=custom` to start empty. You can remove separate tools without deleting your settings or documents (#187).
+- Install community commands from a folder or the signed catalog. Run `leaf extension run clock` to open the Clock example after installing it. Settings go in `[extensions.clock]` in `config.toml`. In Rex, **Leaf: Manage Extensions…** and **Leaf: Run Extension…** use the session host (#187).
+- Use `leaf extension list --repair` to replace a damaged catalog with a verified download. If Leaf saves an install or removal but can't delete an old program, `leaf extension cleanup` retries the deletion (#187).
+- Leaf finishes an interrupted host upgrade on the next start. If an older copy was waiting to install a built-in tool, it asks you to retry with the new copy. Switching profiles through the installer also updates the Rex palette (#187).
+- If another pane is busy saving a selection, Reader still copies the text. `leaf ask` uses just that passage instead of sending context from an earlier copy (#187).
+- Option+← and Option+→ pan a zoomed picture or page on macOS keyboards that send them as `alt+b` and `alt+f`. The reader binds `alt+b` to `pan_left` and `alt+f` to `pan_right`, beside `alt+left` and `alt+right`, so Option+→ no longer opens Find there (#185).
+- `leaf plan` draws Mermaid diagrams, as the reader does, when `bun` or `node` is installed and the terminal shows Kitty graphics. A diagram takes the pane's width, up to the most it can be drawn sharp at, and runs as tall as that makes it. Its colors follow the theme. The cursor stops on a diagram as one line, and `c` comments on its source lines; notes on its lines show under it. `B` comments on the block. `m` shows every diagram's source again, so `V`, `c`, `x` and `r` work on single lines, and `o` opens the block's diagram in the reader to zoom (`q` comes back). Other terminals show the source as before (#183, #184).
+
+## 0.21.3
+
+- Leaf ships a smaller binary and opens code without compiling its syntax highlighter. Large logs and source files load a page at a time instead of staying in memory. If a file changes during a search, Find retries after it reloads (#181).
+- Search results stay ready as you scroll. `leaf diff` pairs changed lines once. On macOS and Linux it skips unchanged patch files on refresh. Undo in CSV and TSV files keeps the changed cells, rows or columns instead of copying the sheet (#181).
+- Pictures reuse the first decode and scale a row at a time. SVGs without text skip looking up system fonts. Leaf asks the terminal for its colors in one round trip (#181).
+- Playing audio at a different speed takes less CPU. Reading aloud no longer stops on an integer overflow in debug builds (#181).
+- The outline moves in bigger steps: `ctrl+d` and `ctrl+u` page the selection half a screen of entries, rebindable as `half_screen_down` and `half_screen_up` under `[keys.outline]` (#179).
+- Click an entry in the outline sidebar to go to it, and scroll on the sidebar to step through entries one at a time, in the reader and the diff (#179).
+- Run `leaf docs neovim` from any folder to read the official help, `leaf docs neovim keymaps` to open a topic, or `leaf docs <url>` for a direct link. In Rex, **Leaf: Open Docs…** asks for the same name, topic or URL. Pick a manual when names overlap. `F` searches topics, `f` finds text on the page, and `@` sends the selection and source link to your agent (#180).
+- `leaf git` is laid out like a desktop Git client: a toolbar with Fetch, Pull and Push buttons, a sidebar with every section and its count, file names before their folders, and commits with their age and ID. It uses the terminal's own colors. The footer shows the keys for the selection, and `?` lists every action under headings, the common ones first. Press `\` to hide or show the sidebar, or rebind it as `sidebar` under `[keys.git]` (#178).
+- Open `leaf git` to stage files, hunks or lines with `space`, discard them with `d`, and commit with `c` and `enter`. The keys follow lazygit. Fetch, pull and push run in the background without leaving the screen. Browse history, branches, worktrees and stashes, resolve conflicts, and find Git actions with `:`.
+- `leaf git` rewrites history without an editor: reword, squash, fixup, drop, move and edit a commit from History, and undo or redo any change to HEAD with `z` and `ctrl+z`. Reset, check out, tag or branch from a commit, and copy its ID with `y`.
+- `leaf git` manages branches, tags and remotes in place: delete, rename, track an upstream, push a tag, and force push with `--force-with-lease` on `F`. Press `7` for the reflog.
+- Resolve a conflict in `leaf git` with `o`, `t` or `+` to keep ours, theirs or both, per block or for the whole file. See a file's history with `L` and blame it with `b`. Press `` ` `` for a folder tree that stages or discards a folder at once, and `I` to ignore an untracked path.
+- Select a range of commits in `leaf git` with `v` to squash, fixup, drop or copy them together. Paste copied commits onto another branch with `V`. Move a hunk or lines out of a commit with `u` and into another with `A`.
+- Compare any two commits, branches or tags with `=`, see a branch's commits with `L`, and bisect from `:`. Worktrees list submodules to open or update, and `d` removes a worktree.
+- Add your own commands to `leaf git` with `[[git.commands]]`. The `:` list now starts with what fits the selection, and a line under the header says when a range, a comparison, copied commits, a bisect or a stopped rebase changes what keys do.
+- When a remote asks for a password or passphrase, `leaf git` runs the command in the terminal so Git can ask. Every key is configurable under `[keys.git]`.
+- Comment with `m`, save a review checkpoint with `B` or send a review with `S` in `leaf git`. Press `R` to see edits since that review. Agents can leave a task, reported checks and a suggested commit message with `leaf git handoff`, or suggest groups of hunks with `leaf git propose`.
+- Set `background` and `foreground` under `[board]` in `config.toml` to change the `leaf board` canvas without changing the terminal theme. Set only `background` and leaf picks contrasting ink (#177).
+- In `leaf design`, the canvas title, labels and comment box no longer show an extra space after each double-width character (#176).
+- ←, →, ↑, ↓, `home`, `end`, `ctrl+a` and `ctrl+e` move the cursor in the note boxes of `leaf plan` and `leaf diff`, the reader's Ask box and the whiteboard's text and `@` boxes. Typing, `backspace`, `delete` and paste work at the cursor, not only at the end. In the comment boxes of `leaf diff`, `leaf review` and `leaf pr`, ↑ and ↓ move between lines, and `leaf pr` also takes `home` and `end`. In the note boxes of `leaf plan` and `leaf diff` and on the whiteboard, ↑ and ↓ follow the wrapped rows on screen; the other boxes move by line. Past the first or last row they go to the start or end (#174).
+- ←, →, `home`, `end`, `ctrl+a` and `ctrl+e` move the cursor in one-line fields too: the find bars of `leaf diff`, the reader and `leaf db`, the filters of the outline and the `leaf diff` file picker, the search fields of the voice, font, agent and home pickers, and the prompts of spreadsheets and `leaf db`. Typing, `backspace`, `delete` and paste work at the cursor. In the file picker, `home` and `end` still pick the first and last file, so use `ctrl+a` and `ctrl+e`. In the pull request list, ← and → still switch tabs (#174).
+- In text boxes and one-line fields, `alt` or `ctrl` with ← and → (or `alt+b` and `alt+f`) move by a word, `cmd` with ← and → go to the start or end of the line, and `cmd` with ↑ and ↓ or `ctrl` with `home` and `end` go to the start or end of the text (#174).
+- `shift+enter` starts a new line in every text box, in terminals that tell it apart from `enter` through the kitty keyboard protocol, such as Rex, Ghostty, kitty and WezTerm. The hints name it there, and name `alt+enter` elsewhere. `alt+enter` and `ctrl+j` still work everywhere (#174).
 
 ## 0.21.2
 
@@ -44,12 +96,6 @@
 - Simulator panes give the Rex command palette and dialogs the keyboard and hide when you switch tabs or sessions. They reappear without a click when you dismiss the palette or return to the pane's tab or session.
 - On macOS, Leaf includes the Leaf Links helper. `leaf rex links on` opens Markdown paths you `cmd`-click in Rex beside the focused pane. A new preview replaces the previous one after it opens. `leaf rex links off` restores the previous default Markdown app (#142).
 
-## 0.20.5-sysinit.1
-
-- Selection questions can be sent back to their originating WezTerm pane.
-- Stereo audio tempo matching reuses samples across overlapping windows.
-- Release and upgrade links point to the Leaf fork.
-
 ## 0.20.5
 
 - **Leaf: Open Simulator…** in Rex asks for iOS or Android first, then lists that platform's devices. It replaces **Leaf: Open Android Simulator**.
@@ -79,10 +125,6 @@
 - Open Android phone emulators on a 3D Galaxy S26 Ultra in a Rex pane. `leaf sim install` offers iPhone and Android model downloads, and the same accessibility commands drive both platforms. Android panes stream live frames over the emulator’s local gRPC service, and closing the pane stops the emulator. **Leaf: Open Android Simulator** in Rex opens it without a picker (#126).
 
 <!-- TODO(license): Add attribution for the Galaxy S26 Ultra model. -->
-
-## 0.20.2-sysinit.3
-
-- A terminal can set `LEAF_AGENT_SENDER` and `LEAF_AGENT_PANE` to route a selection question back to its originating session.
 
 ## 0.20.2
 

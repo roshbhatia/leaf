@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEventKind};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use crate::keymap::{Keymap, actions};
 use crate::render;
+use crate::textbox::TextBox;
 
 /// Where an entry goes, as an index only the view can resolve into a place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub struct Outline {
     pub nodes: Vec<OutlineNode>,
     folded: Vec<bool>,
     /// Typed only while the panel is typing.
-    pub filter: String,
+    pub filter: TextBox,
 }
 
 impl Outline {
@@ -45,7 +46,7 @@ impl Outline {
         Outline {
             folded: vec![false; nodes.len()],
             nodes,
-            filter: String::new(),
+            filter: TextBox::default(),
         }
     }
 
@@ -162,7 +163,11 @@ impl Outline {
 
     /// The filter as it is matched, lowercased.
     fn typed(&self) -> Vec<char> {
-        self.filter.chars().flat_map(char::to_lowercase).collect()
+        self.filter
+            .text()
+            .chars()
+            .flat_map(char::to_lowercase)
+            .collect()
     }
 
     /// The matches, top to bottom.
@@ -399,6 +404,8 @@ actions! {
         Up = "up" ["k", "up"] "previous entry",
         First = "first" ["g", "home"] "first entry",
         Last = "last" ["G", "end"] "last entry",
+        HalfScreenDown = "half_screen_down" ["ctrl+d"] "half a screen of entries down",
+        HalfScreenUp = "half_screen_up" ["ctrl+u"] "half a screen of entries up",
         Unfold = "unfold" ["l", "right"] "open the group",
         Fold = "fold" ["h", "left"] "close the group",
     }
@@ -485,9 +492,10 @@ impl OpenOutline {
     }
 
     /// A key over the open outline: whether it is taken, and what it asks of the view.
-    pub fn key(&mut self, key: &KeyEvent) -> (bool, Option<Ask>) {
+    /// `rows` is how many entries the panel holds, for the half-screen steps.
+    pub fn key(&mut self, key: &KeyEvent, rows: u16) -> (bool, Option<Ask>) {
         if self.typing {
-            return self.type_key(key.code, key.modifiers.contains(KeyModifiers::CONTROL));
+            return self.type_key(key);
         }
         let Some(action) = self.keys.actions(key).first().copied() else {
             return (false, None);
@@ -508,6 +516,14 @@ impl OpenOutline {
             OutlineAction::Up => Some(Ask::Go(self.tree.step(self.followed, -1))),
             OutlineAction::First => Some(Ask::Go(self.tree.step(None, 1))),
             OutlineAction::Last => Some(Ask::Go(self.tree.step(None, -1))),
+            OutlineAction::HalfScreenDown => {
+                let half = (rows.max(1) / 2).max(1) as isize;
+                Some(Ask::Go(self.walk(self.followed, half)))
+            }
+            OutlineAction::HalfScreenUp => {
+                let half = (rows.max(1) / 2).max(1) as isize;
+                Some(Ask::Go(self.walk(self.followed, -half)))
+            }
             OutlineAction::Unfold | OutlineAction::Fold => {
                 if let Some(here) = self.followed {
                     self.tree.fold_from(here, action == OutlineAction::Fold);
@@ -519,8 +535,8 @@ impl OpenOutline {
     }
 
     /// The keys of a filter being typed; every key is the outline's, letters among them.
-    fn type_key(&mut self, code: KeyCode, ctrl: bool) -> (bool, Option<Ask>) {
-        match code {
+    fn type_key(&mut self, key: &KeyEvent) -> (bool, Option<Ask>) {
+        match key.code {
             KeyCode::Enter => {
                 let picked = self.picked;
                 self.stop_typing();
@@ -529,19 +545,11 @@ impl OpenOutline {
             KeyCode::Esc => self.stop_typing(),
             KeyCode::Down | KeyCode::Tab => self.pick(1),
             KeyCode::Up | KeyCode::BackTab => self.pick(-1),
-            KeyCode::Backspace => {
-                self.tree.filter.pop();
-                self.picked = self.tree.best();
+            _ => {
+                if self.tree.filter.line_key(key) {
+                    self.picked = self.tree.best();
+                }
             }
-            KeyCode::Char('u') if ctrl => {
-                self.tree.filter.clear();
-                self.picked = self.tree.best();
-            }
-            KeyCode::Char(c) if !ctrl => {
-                self.tree.filter.push(c);
-                self.picked = self.tree.best();
-            }
-            _ => {}
         }
         (true, None)
     }
@@ -557,6 +565,67 @@ impl OpenOutline {
         self.typing = false;
         self.tree.filter.clear();
         self.picked = None;
+    }
+
+    /// The navigable entry `delta` entries from `from` among the listed ones, clamped at
+    /// the ends. Nothing selected counts as just before the first; a hidden `from` starts
+    /// from the ancestor shown for it. Entries with nowhere to go, the diff's directories,
+    /// are passed over in the same direction.
+    fn walk(&self, from: Option<usize>, delta: isize) -> Option<usize> {
+        let (visible, _) = self.tree.listed();
+        if visible.is_empty() {
+            return None;
+        }
+        let shown = self.tree.shown_in(&visible, from);
+        let start = shown
+            .and_then(|from| visible.iter().position(|&at| at == from))
+            .map(|at| at as isize)
+            .unwrap_or(if delta < 0 { 0 } else { -1 });
+        let step = delta.signum();
+        let mut target = (start + delta).clamp(0, visible.len() as isize - 1);
+        while self.tree.nodes[visible[target as usize]].locator.is_none() {
+            let next = target + step;
+            if next < 0 || next as usize >= visible.len() {
+                return None;
+            }
+            target = next;
+        }
+        Some(visible[target as usize])
+    }
+
+    /// A mouse event inside the panel: `row` is the terminal row under the panel's top,
+    /// and `rows` the entry capacity `lines` draws. A left press picks the entry on that
+    /// row, and a scroll moves the selection one entry. Says whether the panel took the
+    /// event, and which entry to go to.
+    pub fn panel_mouse(
+        &mut self,
+        kind: MouseEventKind,
+        row: u16,
+        rows: u16,
+    ) -> (bool, Option<usize>) {
+        let from = self.picked.or(self.followed);
+        let at = match kind {
+            MouseEventKind::ScrollDown => self.walk(from, 1),
+            MouseEventKind::ScrollUp => self.walk(from, -1),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let rows = rows.max(1);
+                if row == 0 || row > rows {
+                    return (true, None);
+                }
+                let visible = self.tree.visible();
+                let here = self.tree.shown_in(&visible, from);
+                let first = self.tree.first(here, rows as usize, &visible);
+                visible
+                    .get(first + usize::from(row - 1))
+                    .copied()
+                    .filter(|&at| self.tree.nodes[at].locator.is_some())
+            }
+            _ => return (false, None),
+        };
+        if self.typing && at.is_some() {
+            self.picked = at;
+        }
+        (true, at)
     }
 
     /// The panel over the outline: its head, the entries `rows` hold, the keys. `row`
@@ -624,18 +693,11 @@ impl OpenOutline {
         if typed.is_empty() {
             return Line::from(Span::styled(format!("{shown} entries"), dim()));
         }
-        let short: String = typed
-            .chars()
-            .rev()
-            .take(16)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        let quoted = if typed.chars().count() > 16 {
-            format!("…{short}")
+        let (before, after) = typed.shown(16);
+        let quoted = if typed.text().chars().count() > 16 {
+            format!("…{before}▏{after}")
         } else {
-            format!("“{typed}”")
+            format!("“{before}▏{after}”")
         };
         let said = format!("{quoted} · {matched} of {}", self.tree.nodes.len());
         Line::from(Span::styled(said, dim()))
@@ -780,6 +842,7 @@ pub fn page_at(bookmarks: &[crate::doc::Bookmark], page: usize) -> Option<usize>
 mod tests {
     use super::*;
     use crate::diff;
+    use crossterm::event::KeyModifiers;
 
     /// Entries from (depth, label) pairs, numbered in order.
     fn entries(pairs: &[(usize, &str)]) -> Vec<OutlineNode> {
@@ -797,6 +860,202 @@ mod tests {
 
     fn tree(pairs: &[(usize, &str)]) -> Outline {
         Outline::new(entries(pairs))
+    }
+
+    #[test]
+    fn a_half_screen_step_moves_half_the_panel_of_entries() {
+        let mut open = OpenOutline::new(tree(&[
+            (0, "Zero"),
+            (0, "One"),
+            (0, "Two"),
+            (0, "Three"),
+            (0, "Four"),
+            (0, "Five"),
+            (0, "Six"),
+            (0, "Seven"),
+        ]));
+        let ctrl = |code: KeyCode| KeyEvent::new(code, KeyModifiers::CONTROL);
+        // Six rows hold three entries to a half screen.
+        assert_eq!(
+            open.key(&ctrl(KeyCode::Char('d')), 6),
+            (true, Some(Ask::Go(Some(2))))
+        );
+        open.follows(Some(2));
+        assert_eq!(
+            open.key(&ctrl(KeyCode::Char('d')), 6),
+            (true, Some(Ask::Go(Some(5))))
+        );
+        open.follows(Some(5));
+        // The last entry clamps the step.
+        assert_eq!(
+            open.key(&ctrl(KeyCode::Char('d')), 6),
+            (true, Some(Ask::Go(Some(7))))
+        );
+        open.follows(Some(7));
+        assert_eq!(
+            open.key(&ctrl(KeyCode::Char('u')), 6),
+            (true, Some(Ask::Go(Some(4))))
+        );
+        open.follows(Some(4));
+        assert_eq!(
+            open.key(&ctrl(KeyCode::Char('u')), 6),
+            (true, Some(Ask::Go(Some(1))))
+        );
+        open.follows(Some(1));
+        assert_eq!(
+            open.key(&ctrl(KeyCode::Char('u')), 6),
+            (true, Some(Ask::Go(Some(0))))
+        );
+    }
+
+    #[test]
+    fn a_click_picks_the_entry_on_its_row() {
+        let mut open = OpenOutline::new(tree(&[(0, "Zero"), (0, "One"), (0, "Two"), (0, "Three")]));
+        let click = |open: &mut OpenOutline, row: u16| {
+            open.panel_mouse(MouseEventKind::Down(MouseButton::Left), row, 6)
+                .1
+        };
+        // The head line takes row 0; the first entry sits on row 1.
+        assert_eq!(click(&mut open, 0), None);
+        assert_eq!(click(&mut open, 1), Some(0));
+        assert_eq!(click(&mut open, 3), Some(2));
+        // Past the listed entries and on the keys line, the panel takes the press but goes nowhere.
+        assert_eq!(click(&mut open, 9), None);
+        assert_eq!(click(&mut open, 7), None);
+    }
+
+    #[test]
+    fn a_scroll_on_the_panel_steps_the_selection_one_entry() {
+        let mut open = OpenOutline::new(tree(&[(0, "Zero"), (0, "One"), (0, "Two")]));
+        let (taken, ask) = open.panel_mouse(MouseEventKind::ScrollDown, 1, 6);
+        assert_eq!((taken, ask), (true, Some(0)));
+        open.follows(ask);
+        let (_, ask) = open.panel_mouse(MouseEventKind::ScrollDown, 1, 6);
+        assert_eq!(ask, Some(1));
+        let (_, ask) = open.panel_mouse(MouseEventKind::ScrollUp, 1, 6);
+        assert_eq!(ask, Some(0));
+        // A drag belongs to whatever the press began, not the panel.
+        let (taken, ask) = open.panel_mouse(MouseEventKind::Drag(MouseButton::Left), 1, 6);
+        assert_eq!((taken, ask), (false, None));
+    }
+
+    #[test]
+    fn a_release_passes_through_the_panel_and_a_scroll_steps_on_any_row() {
+        let mut open = OpenOutline::new(tree(&[(0, "Zero"), (0, "One")]));
+        let release = open.panel_mouse(MouseEventKind::Up(MouseButton::Left), 0, 6);
+        assert_eq!(release, (false, None));
+        // The head row takes a scroll too, not only the entry rows.
+        let (_, ask) = open.panel_mouse(MouseEventKind::ScrollDown, 0, 6);
+        assert_eq!(ask, Some(0));
+    }
+
+    #[test]
+    fn a_half_screen_step_starts_from_the_shown_ancestor_of_a_hidden_entry() {
+        let mut open = OpenOutline::new(tree(&[
+            (0, "Zero"),
+            (1, "One"),
+            (0, "Two"),
+            (0, "Three"),
+            (0, "Four"),
+            (0, "Five"),
+            (0, "Six"),
+            (0, "Seven"),
+            (0, "Eight"),
+        ]));
+        open.follows(Some(1));
+        // Folding the root hides One; paging starts from the root instead.
+        open.tree.fold_from(0, true);
+        assert_eq!(
+            open.key(&KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL), 6),
+            (true, Some(Ask::Go(Some(4))))
+        );
+    }
+
+    #[test]
+    fn a_scroll_passes_over_entries_with_nowhere_to_go() {
+        let dir = |label: &str| OutlineNode {
+            label: label.to_owned(),
+            depth: 0,
+            locator: None,
+            found_by: label.to_owned(),
+        };
+        let file = |label: &str, index: usize| OutlineNode {
+            label: label.to_owned(),
+            depth: 0,
+            locator: Some(Locator::Diff(index)),
+            found_by: label.to_owned(),
+        };
+        let mut open = OpenOutline::new(Outline::new(vec![
+            dir("src"),
+            file("a.rs", 0),
+            dir("docs"),
+            file("x.md", 1),
+        ]));
+        open.follows(Some(0));
+        let (_, ask) = open.panel_mouse(MouseEventKind::ScrollDown, 1, 6);
+        assert_eq!(ask, Some(1));
+        open.follows(ask);
+        // The docs directory has no destination; the scroll lands on its file.
+        let (_, ask) = open.panel_mouse(MouseEventKind::ScrollDown, 1, 6);
+        assert_eq!(ask, Some(3));
+    }
+
+    #[test]
+    fn scrolling_and_paging_skip_listed_directories_in_the_direction_of_travel() {
+        let files = changed(&["src/a.rs", "src/b.rs", "docs/x.md", "docs/y.md"]);
+        let mut open = OpenOutline::new(Outline::new(from_diff_files(&files)));
+        open.follows(Some(2));
+        assert_eq!(
+            open.panel_mouse(MouseEventKind::ScrollDown, 1, 4),
+            (true, Some(4))
+        );
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        open.follows(Some(1));
+        assert_eq!(open.key(&ctrl('d'), 4), (true, Some(Ask::Go(Some(4)))));
+        open.follows(Some(5));
+        assert_eq!(open.key(&ctrl('u'), 4), (true, Some(Ask::Go(Some(2)))));
+    }
+
+    #[test]
+    fn a_directory_click_or_scroll_above_the_first_file_keeps_the_filter_pick() {
+        let files = changed(&["src/a.rs", "src/b.rs"]);
+        let mut open = OpenOutline::new(Outline::new(from_diff_files(&files)));
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        open.key(&key(KeyCode::Char('/')), 6);
+        open.key(&key(KeyCode::Char('a')), 6);
+        assert_eq!(open.picked, Some(1));
+        assert_eq!(
+            open.panel_mouse(MouseEventKind::ScrollUp, 1, 6),
+            (true, None)
+        );
+        assert_eq!(open.picked, Some(1));
+        assert_eq!(
+            open.panel_mouse(MouseEventKind::Down(MouseButton::Left), 1, 6),
+            (true, None)
+        );
+        assert_eq!(
+            open.key(&key(KeyCode::Enter), 6),
+            (true, Some(Ask::Go(Some(1))))
+        );
+    }
+
+    #[test]
+    fn a_click_while_a_filter_is_typed_moves_the_pick() {
+        let mut open = OpenOutline::new(tree(&[(0, "Alpha"), (0, "Beta"), (0, "Bravo")]));
+        open.key(&KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE), 6);
+        open.key(&KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE), 6);
+        assert_eq!(open.picked, Some(1));
+        // Two matches listed: Beta sits on row 1, Bravo on row 2, the keys line on row 3.
+        let (_, ask) = open.panel_mouse(MouseEventKind::Down(MouseButton::Left), 2, 6);
+        assert_eq!(ask, Some(2));
+        assert_eq!(open.picked, Some(2));
+        let (_, ask) = open.panel_mouse(MouseEventKind::Down(MouseButton::Left), 3, 6);
+        assert_eq!(ask, None);
+        assert_eq!(open.picked, Some(2));
+        assert_eq!(
+            open.key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), 6),
+            (true, Some(Ask::Go(Some(2))))
+        );
     }
 
     fn labels(outline: &Outline, visible: &[usize]) -> Vec<String> {
@@ -831,12 +1090,12 @@ mod tests {
     #[test]
     fn a_filter_keeps_its_matches_and_the_entries_above_them() {
         let mut outline = tree(&[(0, "Intro"), (1, "Setup"), (2, "Notes"), (0, "End")]);
-        outline.filter.push('n');
+        outline.filter.insert("n");
         assert_eq!(
             labels(&outline, &outline.visible()),
             ["Intro", "Setup", "Notes", "End"]
         );
-        outline.filter.push('o');
+        outline.filter.insert("o");
         // What hangs under a match, or lies beside one, is no match itself.
         assert_eq!(
             labels(&outline, &outline.visible()),
@@ -844,10 +1103,10 @@ mod tests {
         );
         assert_eq!(outline.best(), Some(2));
         outline.filter.clear();
-        outline.filter.push('z');
+        outline.filter.insert("z");
         assert!(outline.visible().is_empty());
         assert_eq!(outline.best(), None);
-        outline.filter.pop();
+        outline.filter.backspace();
         assert_eq!(outline.visible().len(), 4);
     }
 
@@ -865,7 +1124,7 @@ mod tests {
         assert_eq!(outline.step(None, -1), Some(3));
         outline.fold(0, false);
         // "C" keeps the entry above it, which a move passes over.
-        outline.filter.push('c');
+        outline.filter.insert("c");
         assert_eq!(outline.step(None, 1), Some(2));
         assert_eq!(outline.step(Some(0), 1), Some(2));
         assert_eq!(outline.step(None, -1), Some(2));
@@ -891,7 +1150,7 @@ mod tests {
         let find = |outline: &mut Outline, typed: &str| {
             outline.filter.clear();
             for c in typed.chars() {
-                outline.filter.push(c);
+                outline.filter.insert(&c.to_string());
             }
             (labels(outline, &outline.visible()), outline.best())
         };
@@ -915,7 +1174,7 @@ mod tests {
     fn a_match_whose_characters_lie_together_outranks_a_scattered_one() {
         let mut outline = tree(&[(0, "c-art art"), (0, "recat")]);
         for c in "cat".chars() {
-            outline.filter.push(c);
+            outline.filter.insert(&c.to_string());
         }
         assert_eq!(outline.best(), Some(1));
     }
@@ -924,7 +1183,7 @@ mod tests {
     fn a_match_at_a_word_s_start_outranks_one_inside_a_word() {
         let mut outline = tree(&[(0, "Transport layer"), (0, "Preview ports")]);
         for c in "port".chars() {
-            outline.filter.push(c);
+            outline.filter.insert(&c.to_string());
         }
         assert_eq!(outline.best(), Some(1));
     }
@@ -954,7 +1213,7 @@ mod tests {
         let find = |outline: &mut Outline, typed: &str| {
             outline.filter.clear();
             for c in typed.chars() {
-                outline.filter.push(c);
+                outline.filter.insert(&c.to_string());
             }
             labels(outline, &outline.visible())
         };
@@ -971,7 +1230,7 @@ mod tests {
     #[test]
     fn a_step_from_an_entry_that_is_no_stop_goes_to_the_nearest_one() {
         let mut outline = tree(&[(0, "Start"), (1, "Zeta"), (1, "Middle"), (0, "Last")]);
-        outline.filter.push('z');
+        outline.filter.insert("z");
         assert_eq!(outline.step(Some(3), -1), Some(1));
         assert_eq!(outline.step(Some(3), 1), None);
         assert_eq!(outline.step(Some(0), 1), Some(1));
@@ -990,20 +1249,20 @@ mod tests {
         let quiet = ("j/k · h/l fold · / filter".to_owned(), Some(render::DIM));
         assert_eq!(keys(&open), quiet);
         assert_eq!(head(&open), "2 entries");
-        open.key(&key(KeyCode::Char('/')));
+        open.key(&key(KeyCode::Char('/')), 6);
         // Being typed: the word says so, and so does the query.
         assert_eq!(keys(&open), ("j/k · h/l fold · / filter".to_owned(), None));
-        open.key(&key(KeyCode::Char('p')));
-        assert_eq!(head(&open), "“p” · 1 of 2");
-        open.key(&key(KeyCode::Enter));
+        open.key(&key(KeyCode::Char('p')), 6);
+        assert_eq!(head(&open), "“p▏” · 1 of 2");
+        open.key(&key(KeyCode::Enter), 6);
         assert_eq!(keys(&open), quiet);
         assert_eq!(head(&open), "2 entries");
         // A slash and a q are letters of the query here, not keys.
-        open.key(&key(KeyCode::Char('/')));
-        open.key(&key(KeyCode::Char('r')));
-        open.key(&key(KeyCode::Char('/')));
-        open.key(&key(KeyCode::Char('q')));
-        assert_eq!(open.tree.filter, "r/q");
+        open.key(&key(KeyCode::Char('/')), 6);
+        open.key(&key(KeyCode::Char('r')), 6);
+        open.key(&key(KeyCode::Char('/')), 6);
+        open.key(&key(KeyCode::Char('q')), 6);
+        assert_eq!(open.tree.filter.text(), "r/q");
     }
 
     #[test]
@@ -1039,14 +1298,14 @@ mod tests {
         let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
         let files = from_diff_files(&changed(&["a/main.rs", "b/main.rs"]));
         let mut open = OpenOutline::new(Outline::new(files));
-        open.key(&key(KeyCode::Char('/')));
+        open.key(&key(KeyCode::Char('/')), 6);
         for c in "b/main".chars() {
-            open.key(&key(KeyCode::Char(c)));
+            open.key(&key(KeyCode::Char(c)), 6);
         }
-        assert_eq!(open.tree.filter, "b/main");
+        assert_eq!(open.tree.filter.text(), "b/main");
         assert_eq!(open.picked, Some(3));
         assert_eq!(
-            open.key(&key(KeyCode::Enter)),
+            open.key(&key(KeyCode::Enter), 6),
             (true, Some(Ask::Go(Some(3))))
         );
     }
@@ -1069,9 +1328,9 @@ mod tests {
     fn the_same_entries_on_another_page_are_a_new_tree() {
         let mut outline = tree(&[(0, "A"), (1, "B")]);
         outline.fold(0, true);
-        outline.filter.push('a');
+        outline.filter.insert("a");
         assert!(outline.retarget(entries(&[(0, "A"), (1, "B")]), true));
-        assert_eq!(outline.filter, "a");
+        assert_eq!(outline.filter.text(), "a");
         outline.filter.clear();
         assert!(!outline.folded(0));
     }
@@ -1088,12 +1347,12 @@ mod tests {
         assert!(open.retarget(entries(&[(0, "A"), (0, "B")]), false));
         assert_eq!((open.followed, open.pinned.is_none()), (None, true));
         // Typing across a new tree picks that tree's best match.
-        open.key(&key(KeyCode::Char('/')));
-        open.key(&key(KeyCode::Char('b')));
+        open.key(&key(KeyCode::Char('/')), 6);
+        open.key(&key(KeyCode::Char('b')), 6);
         assert_eq!(open.picked, Some(1));
         assert!(open.retarget(entries(&[(0, "Bee"), (1, "Cee")]), true));
         assert_eq!(open.picked, Some(0));
-        assert_eq!(open.tree.filter, "b");
+        assert_eq!(open.tree.filter.text(), "b");
     }
 
     #[test]
@@ -1133,7 +1392,7 @@ mod tests {
         let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
         let mut open = OpenOutline::new(tree(&[(0, "A"), (1, "B"), (0, "C")]));
         open.follows(Some(1));
-        open.key(&key(KeyCode::Char('/')));
+        open.key(&key(KeyCode::Char('/')), 6);
         let lines = open.lines(Some(1), 6, "None", |entry, style, _| {
             vec![Span::styled(entry.label.to_owned(), style)]
         });
@@ -1150,23 +1409,63 @@ mod tests {
     fn an_open_outline_takes_its_own_keys_and_leaves_the_rest() {
         let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
         let mut open = OpenOutline::new(tree(&[(0, "A"), (1, "B"), (0, "C")]));
-        assert_eq!(open.key(&key(KeyCode::Char('/'))), (true, None));
+        assert_eq!(open.key(&key(KeyCode::Char('/')), 6), (true, None));
         // While the filter is typed every key is the outline's, letters among
         // them: a navigation key is a character to find.
-        assert_eq!(open.key(&key(KeyCode::Char('c'))), (true, None));
+        assert_eq!(open.key(&key(KeyCode::Char('c')), 6), (true, None));
         assert_eq!(open.tree.visible(), vec![2]);
-        assert_eq!(open.key(&key(KeyCode::Backspace)), (true, None));
+        assert_eq!(open.key(&key(KeyCode::Backspace), 6), (true, None));
         assert_eq!(open.tree.visible(), vec![0, 1, 2]);
-        assert_eq!(open.key(&key(KeyCode::Esc)), (true, None));
-        assert_eq!(open.key(&key(KeyCode::Char('x'))), (false, None));
-        assert_eq!(open.key(&key(KeyCode::Char('q'))), (true, Some(Ask::Close)));
+        assert_eq!(open.key(&key(KeyCode::Esc), 6), (true, None));
+        assert_eq!(open.key(&key(KeyCode::Char('x')), 6), (false, None));
+        assert_eq!(
+            open.key(&key(KeyCode::Char('q')), 6),
+            (true, Some(Ask::Close))
+        );
         open.follows(Some(1));
-        assert_eq!(open.key(&key(KeyCode::Char('h'))), (true, None));
+        assert_eq!(open.key(&key(KeyCode::Char('h')), 6), (true, None));
         assert_eq!(open.tree.visible(), vec![0, 2]);
-        assert_eq!(open.key(&key(KeyCode::Right)), (true, None));
+        assert_eq!(open.key(&key(KeyCode::Right), 6), (true, None));
         assert_eq!(open.tree.visible(), vec![0, 1, 2]);
-        assert_eq!(open.key(&key(KeyCode::Up)), (true, Some(Ask::Go(Some(0)))));
-        assert_eq!(open.key(&key(KeyCode::End)), (true, Some(Ask::Go(Some(2)))));
+        assert_eq!(
+            open.key(&key(KeyCode::Up), 6),
+            (true, Some(Ask::Go(Some(0))))
+        );
+        assert_eq!(
+            open.key(&key(KeyCode::End), 6),
+            (true, Some(Ask::Go(Some(2))))
+        );
+    }
+
+    #[test]
+    fn the_filter_edits_at_the_cursor_and_keeps_its_pick_keys() {
+        let key = |code: KeyCode, modifiers: KeyModifiers| KeyEvent::new(code, modifiers);
+        let mut open = OpenOutline::new(tree(&[(0, "Plans"), (0, "Rex"), (0, "Rows")]));
+        let head =
+            |open: &OpenOutline| open.lines(None, 6, "None", |_, _, _| vec![])[0].to_string();
+        open.key(&key(KeyCode::Char('/'), KeyModifiers::NONE), 6);
+        for c in "rw".chars() {
+            open.key(&key(KeyCode::Char(c), KeyModifiers::NONE), 6);
+        }
+        open.key(&key(KeyCode::Left, KeyModifiers::NONE), 6);
+        open.key(&key(KeyCode::Char('o'), KeyModifiers::NONE), 6);
+        assert_eq!(open.tree.filter.text(), "row");
+        assert_eq!(head(&open), "“ro▏w” · 1 of 3");
+        assert_eq!(open.picked, Some(2));
+        open.key(&key(KeyCode::Home, KeyModifiers::NONE), 6);
+        open.key(&key(KeyCode::Delete, KeyModifiers::NONE), 6);
+        assert_eq!(open.tree.filter.text(), "ow");
+        open.key(&key(KeyCode::Char('e'), KeyModifiers::CONTROL), 6);
+        open.key(&key(KeyCode::Char('u'), KeyModifiers::CONTROL), 6);
+        assert_eq!(open.tree.filter.text(), "");
+        // Up, down and tab still pick among the matches.
+        open.key(&key(KeyCode::Char('r'), KeyModifiers::NONE), 6);
+        open.key(&key(KeyCode::Left, KeyModifiers::NONE), 6);
+        open.key(&key(KeyCode::Up, KeyModifiers::NONE), 6);
+        assert_eq!(open.picked, Some(1));
+        open.key(&key(KeyCode::Tab, KeyModifiers::NONE), 6);
+        assert_eq!(open.picked, Some(2));
+        assert_eq!(open.tree.filter.text(), "r");
     }
 
     #[test]
@@ -1177,30 +1476,33 @@ mod tests {
             (0, "Plans"),
             (0, "Rex"),
         ]));
-        open.key(&key(KeyCode::Char('/')));
+        open.key(&key(KeyCode::Char('/')), 6);
         for c in "pla".chars() {
-            open.key(&key(KeyCode::Char(c)));
+            open.key(&key(KeyCode::Char(c)), 6);
         }
         // A close match is picked over an earlier, scattered one.
         assert_eq!(open.picked, Some(1));
         assert_eq!(
-            open.key(&key(KeyCode::Enter)),
+            open.key(&key(KeyCode::Enter), 6),
             (true, Some(Ask::Go(Some(1))))
         );
         assert!(!open.typing);
-        assert_eq!(open.tree.filter, "");
+        assert_eq!(open.tree.filter.text(), "");
         // Escape ends the search and goes nowhere.
         for code in ['/', 'r', 'e', 'x'] {
-            open.key(&key(KeyCode::Char(code)));
+            open.key(&key(KeyCode::Char(code)), 6);
         }
         assert_eq!(open.picked, Some(2));
-        assert_eq!(open.key(&key(KeyCode::Esc)), (true, None));
-        assert_eq!(open.tree.filter, "");
+        assert_eq!(open.key(&key(KeyCode::Esc), 6), (true, None));
+        assert_eq!(open.tree.filter.text(), "");
         assert_eq!(open.picked, None);
         // With no match, Enter has nowhere to go.
-        open.key(&key(KeyCode::Char('/')));
-        open.key(&key(KeyCode::Char('z')));
-        assert_eq!(open.key(&key(KeyCode::Enter)), (true, Some(Ask::Go(None))));
+        open.key(&key(KeyCode::Char('/')), 6);
+        open.key(&key(KeyCode::Char('z')), 6);
+        assert_eq!(
+            open.key(&key(KeyCode::Enter), 6),
+            (true, Some(Ask::Go(None)))
+        );
         assert!(!open.typing);
     }
 
@@ -1208,21 +1510,21 @@ mod tests {
     fn tab_and_the_arrows_move_between_the_matches() {
         let key = |code: KeyCode, modifiers: KeyModifiers| KeyEvent::new(code, modifiers);
         let mut open = OpenOutline::new(tree(&[(0, "One"), (1, "Two"), (0, "Three")]));
-        open.key(&key(KeyCode::Char('/'), KeyModifiers::NONE));
-        open.key(&key(KeyCode::Char('t'), KeyModifiers::NONE));
+        open.key(&key(KeyCode::Char('/'), KeyModifiers::NONE), 6);
+        open.key(&key(KeyCode::Char('t'), KeyModifiers::NONE), 6);
         // Of two equally close matches, the earlier is picked.
         assert_eq!(open.picked, Some(1));
-        open.key(&key(KeyCode::Tab, KeyModifiers::NONE));
+        open.key(&key(KeyCode::Tab, KeyModifiers::NONE), 6);
         assert_eq!(open.picked, Some(2));
         // Past the last match the pick stays put.
-        open.key(&key(KeyCode::Down, KeyModifiers::NONE));
+        open.key(&key(KeyCode::Down, KeyModifiers::NONE), 6);
         assert_eq!(open.picked, Some(2));
-        open.key(&key(KeyCode::BackTab, KeyModifiers::SHIFT));
+        open.key(&key(KeyCode::BackTab, KeyModifiers::SHIFT), 6);
         assert_eq!(open.picked, Some(1));
-        open.key(&key(KeyCode::Up, KeyModifiers::NONE));
+        open.key(&key(KeyCode::Up, KeyModifiers::NONE), 6);
         assert_eq!(open.picked, Some(1));
         // A change to the query picks the best match afresh.
-        open.key(&key(KeyCode::Backspace, KeyModifiers::NONE));
+        open.key(&key(KeyCode::Backspace, KeyModifiers::NONE), 6);
         assert_eq!(open.picked, Some(0));
     }
 
@@ -1246,7 +1548,7 @@ mod tests {
         assert_eq!(outline.shown(Some(3)), Some(3));
         // A filter keeps what it matches, and the entries above them.
         outline.fold(0, false);
-        outline.filter.push('c');
+        outline.filter.insert("c");
         assert_eq!(outline.shown(Some(2)), Some(2));
         assert_eq!(outline.shown(Some(3)), None);
         assert_eq!(outline.shown(None), None);

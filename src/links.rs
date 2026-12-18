@@ -67,10 +67,12 @@ const TEXTEDIT: &str = "com.apple.TextEdit";
 /// Runs `leaf rex links ARGS`.
 pub fn command(args: &[String]) -> ExitCode {
     let result = match args.first().map(String::as_str) {
-        Some("on") => on(),
+        Some("on") => crate::Feature::Reader.require().and_then(|_| on()),
         Some("off") => off(),
         // The helper passes the session Rex is showing and the opened file.
-        Some("open") if args.len() == 3 => open(&args[1], &args[2]),
+        Some("open") if args.len() == 3 => crate::Feature::Reader
+            .require()
+            .and_then(|_| open(&args[1], &args[2])),
         _ => {
             eprintln!("leaf: use leaf rex links on, or leaf rex links off to undo it.");
             return ExitCode::from(2);
@@ -211,7 +213,7 @@ fn previous_previews<'a>(listed: &'a Value, pane: &str) -> Vec<&'a str> {
 }
 
 #[cfg(target_os = "macos")]
-const HELPER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaf-links"));
+const HELPER: &[u8] = leaf_assets::LINKS_HOST;
 
 #[cfg(target_os = "macos")]
 const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
@@ -301,7 +303,7 @@ fn install_bundle(app: &Path, binary: &Path, fallback: &str) -> Result<(), Strin
         let work = staged_app.join("Contents");
         let executable = work.join("MacOS/leaf-links");
         fs::create_dir_all(work.join("MacOS"))?;
-        fs::write(&executable, HELPER)?;
+        crate::helper::write_gzip(&executable, HELPER)?;
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755))?;
         fs::write(work.join("Info.plist"), plist)?;
         Ok((temporary, staged_app))
@@ -406,7 +408,7 @@ fn off() -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     let temporary = tempfile::tempdir().map_err(|e| format!("couldn't stage the helper: {e}"))?;
     let helper = temporary.path().join("leaf-links");
-    std::fs::write(&helper, HELPER)
+    crate::helper::write_gzip(&helper, HELPER)
         .and_then(|()| std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)))
         .map_err(|e| format!("couldn't stage the helper: {e}"))?;
     let restored = output(&helper, &["restore-handler", BUNDLE_ID, &fallback]).map_err(|e| {

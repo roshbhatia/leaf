@@ -1,0 +1,499 @@
+.gitattributes
+  s_6c739e7099a8fd::t_ce486ccd7243cf 4
+.github/bench.py
+  s_6c739e7099a8fd::t_e1576a4985f762 1-324
+.github/extension-catalog.py
+  s_6c739e7099a8fd::t_689168ed397c2e 1-401
+.github/package.py
+  s_6c739e7099a8fd::t_c49c872074cf4d 1-164
+.github/windows-setup.sh
+  s_6c739e7099a8fd::t_b35803d1e57423 14,16,20
+.github/workflows/browser-layout.yml
+  s_6c739e7099a8fd::t_01291bbad37416 7
+.github/workflows/extensions.yml
+  s_6c739e7099a8fd::t_e3d8a2ad62b41d 1-117
+.github/workflows/release.yml
+  s_6c739e7099a8fd::t_049ab17b8a6c7f 8-10,15-16,23-33,42,48,50,63-67,70-71,73-88,93-95,102-123,126,141,151-155,157-159,170-172,178,185,190-192,194-195,197-198,201-202,205-206,208-209,211-212,214-215,217-218,222-223,227-230,232,234-240,242,244-246,248-249,251,258-265,271,278,284,293,300,310,316,330,334-401,405,407,415-420,427-428,432-433,513-515
+CHANGELOG.md
+  s_6c739e7099a8fd::t_da10c9a4111de8 3-57
+CLAUDE.md
+  s_6c739e7099a8fd::t_9d3d43196e5e48 3,9-11,13-14,17,25-27,30-32,36,60,72-74,81,83,108
+Cargo.lock
+  s_69e4ab91cf70d4::t_70d045c37e0cfa 2026-2027,2030,2039,2041,2044-2045,2047,2050,2060,2066,2086,2092-2151,3077,3080-3085
+Cargo.toml
+  s_6c739e7099a8fd::t_125da310e0c318 1-10,13-14,16,21-28,34-175,177-181,183
+README.md
+  s_6c739e7099a8fd::t_75ba12473d611c 18-21,24,26,29-42,45,47,49-56
+completions/_leaf
+  s_6c739e7099a8fd::t_3215a52e1d0191 11-27,43,46,51-52,72,88-90,92,95-96,105-134,166
+completions/leaf.fish
+  s_6c739e7099a8fd::t_4fa849e3e25ef0 2-6,10-18,20-37,40-45,47-52,54-57,59-62,64-65,67-68,71,73,75,77-84,86-87,89-123
+completions/leaf.nu
+  s_6c739e7099a8fd::t_4e98b7b436ef79 21-51,61-83,87-88,92-98,161-233
+completions/leaf.ps1
+  s_6c739e7099a8fd::t_57a98db1769c75 10,17-18,58-59,64,93,102-162,196,211-218
+crates/leaf-app/Cargo.toml
+  s_6c739e7099a8fd::t_e48f311a6786cd 1-91
+crates/leaf-app/src/model.rs
+  s_6c739e7099a8fd::t_e3c47dcbd3a918 1-34
+crates/leaf-app/src/pdf.rs
+  s_6c739e7099a8fd::t_f0be027dd23713 1-159
+crates/leaf-assets/Cargo.toml
+  s_6c739e7099a8fd::t_5a861cf6979194 1-12
+crates/leaf-assets/build.rs
+  s_6c739e7099a8fd::t_6dc4fa291a3764 1-2,4,16-17,29,33-38,46-52,57,61-64,71,77,84-131,141-143,150-184,186-187,209,215,221,263,265
+crates/leaf-assets/src/lib.rs
+  s_6c739e7099a8fd::t_6afe855145007f 1-15
+crates/leaf-highlights/Cargo.toml
+  s_6c739e7099a8fd::t_36995d016e54a6 1-9
+crates/leaf-highlights/src/lib.rs
+  s_6c739e7099a8fd::t_fd985e3e62c563 1-68
+crates/leaf-models/Cargo.toml
+  s_6c739e7099a8fd::t_7173fef22bacd2 1-42
+crates/leaf-models/src/lib.rs
+  s_6c739e7099a8fd::t_be7747410d56fb 1-64
+crates/leaf-pdf/Cargo.toml
+  s_6c739e7099a8fd::t_3b75f4fb0a8cbb 1-17
+crates/leaf-pdf/src/lib.rs
+  s_6c739e7099a8fd::t_8203916834fd92 1-36
+crates/leaf-pdf/src/memory.rs
+  s_6c739e7099a8fd::t_2ff4fb1e0c9367 1-47
+docs/README.md
+  s_6c739e7099a8fd::t_61f77dd48207ae 1-19
+docs/agents.md
+  s_6c739e7099a8fd::t_8411ced73848dc 1-40
+docs/audio.md
+  s_6c739e7099a8fd::t_85115619f3623d 1-22
+docs/browser.md
+  s_6c739e7099a8fd::t_4450c21d1597a0 1-32
+docs/configuration.md
+  s_6c739e7099a8fd::t_9fb98388fd7a79 1-111
+docs/databases.md
+  s_6c739e7099a8fd::t_0f226767a15c62 1-17
+docs/design.md
+  s_6c739e7099a8fd::t_cfb106229d0d9e 1-14
+docs/development.md
+  s_6c739e7099a8fd::t_59647ecb3b07c8 1-37
+docs/diffs.md
+  s_6c739e7099a8fd::t_abbd0b76410f25 1-24
+docs/documentation.md
+  s_6c739e7099a8fd::t_197efdafa243cf 1-17
+docs/extensions.md
+  s_6c739e7099a8fd::t_d7d579b078b076 1-59
+docs/git.md
+  s_6c739e7099a8fd::t_62298d7edc79a2 1-62
+docs/install.md
+  s_6c739e7099a8fd::t_c248a023ca709d 1-33
+docs/pull-requests.md
+  s_6c739e7099a8fd::t_3c52a33a91194f 1-26
+docs/reading.md
+  s_6c739e7099a8fd::t_1d79b5054d4ff2 1-62
+docs/rex.md
+  s_6c739e7099a8fd::t_8f8a5d894baed1 1-50
+docs/simulator.md
+  s_6c739e7099a8fd::t_cefedf4761d8f9 1-12
+docs/whiteboard.md
+  s_6c739e7099a8fd::t_dac6a8405a29fc 1-9
+extensions/README.md
+  s_6c739e7099a8fd::t_16b5d100975a04 1-186
+extensions/builtin/agents/agent.rs
+  s_69e4ab91cf70d4::t_fb5aec538cc51c 13-17,154-155,265,273,295-324,353-355,378-380,592-627,630,632-633,635-654,658-681,684,1056-1058,1268-1399,1401-1402,1404-1405
+extensions/builtin/agents/agentpick.rs
+  s_6c739e7099a8fd::t_d881ecac4718fc 10,70,78
+extensions/builtin/agents/command.rs
+  s_6c739e7099a8fd::t_0bc561c8bed36c 1-155
+extensions/builtin/agents/hook.rs
+  s_6c739e7099a8fd::t_3f9b9af77cd9b2 34,414-420,429-432,444,451,455,472,478,484-487,618,941-943
+extensions/builtin/agents/main.rs
+  s_6c739e7099a8fd::t_e83892504414c5 1-5
+extensions/builtin/aloud/command.rs
+  s_6c739e7099a8fd::t_a39d671c340c71 1-96
+extensions/builtin/aloud/gec.rs
+  s_6c739e7099a8fd::t_e5b6b5d74bb5bd 192,236-243
+extensions/builtin/aloud/voicepick.rs
+  s_6c739e7099a8fd::t_ff195b7e8ae0bd 13,48,69
+extensions/builtin/audio/audio.rs
+  s_6c739e7099a8fd::t_7c8ef4e1cadf19 206-214,257-264,326-334
+extensions/builtin/audio/captions.rs
+  s_6c739e7099a8fd::t_624d0a933cb34a 121,145
+extensions/builtin/audio/command.rs
+  s_6c739e7099a8fd::t_1c28f079800604 1-53
+extensions/builtin/audio/main.rs
+  s_6c739e7099a8fd::t_7a16181f5a7392 1-5
+extensions/builtin/board/boardsvg.rs
+  s_6c739e7099a8fd::t_9b8c25e54c2429 8,17,55,61,258-268,539-546,549-558,596,599-617,685-711
+extensions/builtin/board/boardview.rs
+  s_6c739e7099a8fd::t_b8a50a0fb5b18a 43,49,74,335,348,468-469,488-499,585-586,1073,1099,1110,1122,1134-1135,1140,1153,1164,1269-1271,1278,1282-1285,1326-1329,1471-1472,2142-2143,2145,2151,2199-2211,2213-2214,2261-2270,2288,2353-2361,2366,2369,2373,2433-2434,2440-2445,2449-2450,2464-2465,2468-2479,2486,2492,2500,2514,2543,2566,2568-2578,2591-2595,2598,2861-2867,3089,3105-3106,3133,3141,3277-3404,4048-4097
+extensions/builtin/board/command.rs
+  s_6c739e7099a8fd::t_564039eba016d1 1-103
+extensions/builtin/board/main.rs
+  s_6c739e7099a8fd::t_e1b8c83f4bcb00 1-5
+extensions/builtin/browser/browser.rs
+  s_6c739e7099a8fd::t_5128c6756c8862 23-24,247-248,250,255-271,440-451,491-494,497-500
+extensions/builtin/browser/browser_agent.rs
+  s_6c739e7099a8fd::t_c41912e2675b72 26,36,57-60,94,338,372-377,382,429,518,523-524,539-540,554-555,559-561,567,574-599,622-641,696-708
+extensions/builtin/browser/browserview.rs
+  s_6c739e7099a8fd::t_2b25482f740c59 34,1338,1359
+extensions/builtin/browser/main.rs
+  s_6c739e7099a8fd::t_393068bab85a65 1-5
+extensions/builtin/design/designchrome.rs
+  s_6c739e7099a8fd::t_2b1543ac5e2e43 17,307,325,359,398-404,458-459,461-466,478,496-501,629-635,774-794,896-913
+extensions/builtin/design/designview.rs
+  s_6c739e7099a8fd::t_5a8b5bc9363f73 25,520
+extensions/builtin/design/main.rs
+  s_6c739e7099a8fd::t_7317eedb0a1863 1-5
+extensions/builtin/diff/command.rs
+  s_6c739e7099a8fd::t_32f40bcb6f97ec 1-385
+extensions/builtin/diff/diff.rs
+  s_6c739e7099a8fd::t_e31fa69d39c847 18,113,120-139,144,171-181,203-207,211,213,678-681,1163,1213,1238,1482-1487,1494,1559-1565,1570-1591
+extensions/builtin/diff/diffview.rs
+  s_6c739e7099a8fd::t_6af9fb7fc9d333 8,49,279,287,390-416,423-425,437-445,448,458,462-464,466,468-472,477,480-482,485-487,489,496-498,504,508,512,516,519-520,523-531,533-538,542-587,596,609-613,635-640,671-680,720,753,771,876-878,951-1009,1075,1077,1107,1115,1120-1121,1162,1195,1197,1200,1209-1212,1226,1229,1269,1330-1333,1703-1910,1931,1947,2108-2111,2133-2137,2159-2166,2300,2311-2314,2480-2504,2611-2613,2714-2719,2723,2896,2921-2923,2935,2966,2997,3004,3041-3046,3127-3130,3139,3368-3370,3698,3781,3803,3869-3872,3903,3905-3910,3913,4008-4020,4046,4061,4209,4211-4212,4249-4250,4337,4398,4400,4402-4403,4406,4409,4411-4413,4416-4417,4424,4512-4513,4515,4564,4567,4576,4579,4963-4969,5078-5082,5208,5218-5222,5346,5515,5522,5530-5539,5543,5547,5550,5558,5793-5796,5811-5814,5965-6015,6286-6371,7075-7128,7145-7181,8171,8176-8232,8245,8257,8965-8982,8989-8991,8994
+extensions/builtin/diff/main.rs
+  s_6c739e7099a8fd::t_cb9c2e7a11bbea 1-5
+extensions/builtin/docs/docindex.rs
+  s_6c739e7099a8fd::t_75eb96d88e46e7 1-1173
+extensions/builtin/docs/docs.rs
+  s_6c739e7099a8fd::t_01fa6e9ff68923 1-806
+extensions/builtin/git/git.rs
+  s_6c739e7099a8fd::t_76e0afcbedbbb4 1-733
+extensions/builtin/git/gitagent.rs
+  s_6c739e7099a8fd::t_b3907c2d241f05 1-610
+extensions/builtin/git/gitcommit.rs
+  s_6c739e7099a8fd::t_eeae9d4dce66a4 1-241
+extensions/builtin/git/gitdraw.rs
+  s_6c739e7099a8fd::t_4aabdcbae6ead4 1-1961
+extensions/builtin/git/gitgraph.rs
+  s_6c739e7099a8fd::t_48fa306f480d42 1-465
+extensions/builtin/git/gitkeys.rs
+  s_6c739e7099a8fd::t_c408b36060fe19 1-287
+extensions/builtin/git/gitlist.rs
+  s_6c739e7099a8fd::t_7aa9a0cb915035 1-1063
+extensions/builtin/git/gitops.rs
+  s_6c739e7099a8fd::t_40adc742eb58c2 1-1640
+extensions/builtin/git/gitpatch.rs
+  s_6c739e7099a8fd::t_1ddbf6fe28c9a7 1-416
+extensions/builtin/git/gitreview.rs
+  s_6c739e7099a8fd::t_d4a479c3043f24 1-394
+extensions/builtin/git/gitview.rs
+  s_6c739e7099a8fd::t_56fe65d8550163 1-2854
+extensions/builtin/git/main.rs
+  s_6c739e7099a8fd::t_e00099e9aef82e 1-5
+extensions/builtin/mod.rs
+  s_6c739e7099a8fd::t_5118c14fecd79e 1-394
+extensions/builtin/models/formats.rs
+  s_6c739e7099a8fd::t_deafc94e3f76df 1-174
+extensions/builtin/models/main.rs
+  s_6c739e7099a8fd::t_06e85620704044 1-62
+extensions/builtin/models/model.rs
+  s_6c739e7099a8fd::t_66fad3c554983e 7-18,20,34,39,47,50,79,134,145,156,177,261,280-298,309,345
+extensions/builtin/office/main.rs
+  s_6c739e7099a8fd::t_4b606866e61039 1-5
+extensions/builtin/office/office.rs
+  s_6c739e7099a8fd::t_cadc7fa36e656e 116-117
+extensions/builtin/pictures/picture.rs
+  s_6c739e7099a8fd::t_9ffc119da9824d 4,46-48,51-64,69,86-94,113-115,119,123,125,138,234,243-269
+extensions/builtin/plan/main.rs
+  s_6c739e7099a8fd::t_80f651c9195e29 1-5
+extensions/builtin/plan/planblocks.rs
+  s_6c739e7099a8fd::t_ecb84ba01d6ef9 1-3,7,39-94,559-585
+extensions/builtin/plan/plandiagrams.rs
+  s_6c739e7099a8fd::t_bb19373681dba8 1-164
+extensions/builtin/plan/plankeys.rs
+  s_6c739e7099a8fd::t_a0059856470419 32-33
+extensions/builtin/plan/planview.rs
+  s_6c739e7099a8fd::t_35fccfb266d06b 4,6,29-30,32,34-35,37-39,49-51,97,245-312,330-355,418-430,657-674,679-786,788-798,821-828,831-832,834-847,1098-1119,1298-1304,1341,1365,1372,1406-1409,1458,1785-1786,1806-1989,1994-2004,2013,2222-2224,2229-2259,2270,2287,2306,2309-2312,2429-2440,2443-2446,2462-2468,2615-2632,2651-2668,2691,2703-2727,3073-3080,3133-3134,3136-3151,3156-3157,3167-3201,3212-3213,3215,3234-3239,3242-3246,3365-3844,3928,3984,3990,3996-4055,4068,4388,4395,4503
+extensions/builtin/postgres/main.rs
+  s_6c739e7099a8fd::t_6818ddbc57b622 1-5
+extensions/builtin/pr/command.rs
+  s_6c739e7099a8fd::t_4fddd1b7cbe160 1-52
+extensions/builtin/pr/main.rs
+  s_6c739e7099a8fd::t_780e1c69d601d4 1-5
+extensions/builtin/pr/prview.rs
+  s_6c739e7099a8fd::t_d4ef9008574468 56,362,402,1041-1042,1046,1048-1050,1078,1138,1571,1584,2094-2097,2117-2120,2757,2760,2762,2799,3613-3619,3628-3630,3633-3634,3906-3910,3913,3917-3921,3938-3940,3943,3947-3948,3950,5422-5451,5489,5840-5892,6271
+extensions/builtin/reader/command.rs
+  s_6c739e7099a8fd::t_f6b0f834f65572 1-455
+extensions/builtin/reader/html.rs
+  s_6c739e7099a8fd::t_b1728009a7d4a2 72
+extensions/builtin/reader/main.rs
+  s_6c739e7099a8fd::t_1453d590776c9c 1-5
+extensions/builtin/reader/markdown.rs
+  s_6c739e7099a8fd::t_f53f817202992d 4,14,71-72,75-85,96-99,104,114-118,122,127-130,134,183-185,187,189,215-218,231,287-288,290,297-299,307,309,311,380-386,393,406-434,461,633
+extensions/builtin/reader/office_source.rs
+  s_6c739e7099a8fd::t_6ff94d18829c8d 1-309
+extensions/builtin/reader/pdf.rs
+  s_6c739e7099a8fd::t_54b5515bcd7b63 9-10,21-23,2244-2247,2274
+extensions/builtin/reader/readerfont.rs
+  s_6c739e7099a8fd::t_c32bf2d555367b 14,153,160,206
+extensions/builtin/reader/readerkeys.rs
+  s_6c739e7099a8fd::t_f27966898c5fbf 19,59-60,123-132
+extensions/builtin/reader/text.rs
+  s_6c739e7099a8fd::t_bf26023a1f06b7 6-8,12,21,50-51,53-58,60,90-92,97-198,202-228,230,241-269,280-281,295,304,306,352-436
+extensions/builtin/reader/viewer.rs
+  s_6c739e7099a8fd::t_48bfa4b2db95d6 20,38-39,57,61-64,100,102,145,387-388,394,419-424,428,438,452-456,495-496,503,506,509-523,678-683,781,820,830,888,929,931,1037,1055-1061,1076-1077,1103,1105,1191-1197,1227-1237,1362,1370,1563-1585,1607-1609,1703-1709,1720-1737,1742-1748,1946-1947,2016,2020-2022,2203-2207,2210-2211,2252,2301-2303,2371-2384,2386,2394,2446-2447,2455-2467,2470-2474,2476,2479-2488,2498,2528,2707,2736,3045-3047,3052-3057,3060-3061,3064-3075,3111-3116,3119-3121,3132-3138,3178,3200-3205,3224,3265,3267-3272,3275,3277,3285-3366,3368,3376,3379-3381,3383-3385,3387-3394,3398-3399,3479,3484,3487,3489,3507-3509,3578,3581,3583-3584,3615-3616,3619,3660-3663,3674-3677,3708,4268-4272,4356,4390-4392,4397-4425,4535,4542-4545,4552,4555,4557,4559-4560,4573,4576,4585,4614-4618,4632,4637,4648-4649,4652-4736,4766-4774,4778-4780,4786,4839-4844,4864-4880,4918-4927,4930,5013,5179,5449-5517,5520-5526,5560-5569,5574-5589,5595,5597,5670,5683-5709,5829-5831,6239-6240,6306-6308,6342,6421,6425-6435,6464-6467,6497-6498,6513,6522-6526,6529-6531,6534-6543,6547,6553-6554,6556,6564-6566,6570,6572,6574-6576,6578,7262-7328,7358-7376,8701-8720,9750-9769,9829-9950,10082-10373,10701-10774,11021-11036,11171,11174,11196,11538,11567-11574,11585-11612,11622-11636
+extensions/builtin/review/diffreview.rs
+  s_6c739e7099a8fd::t_f59e2e28ae7f9f 108-110
+extensions/builtin/review/main.rs
+  s_6c739e7099a8fd::t_63ce5603cadd29 1-5
+extensions/builtin/sheets/csvfile.rs
+  s_6c739e7099a8fd::t_68631e2ad1312a 5,25-26,28,31-38,49,51-63,66,69,71,86-95,97,100,104-111,113,127-133,156-171
+extensions/builtin/sheets/main.rs
+  s_6c739e7099a8fd::t_77be09b321fd62 1-5
+extensions/builtin/sheets/sheet.rs
+  s_6c739e7099a8fd::t_c125b6b9b9ce8a 15,128-131,146,153,155,392-393,433-444,446-451
+extensions/builtin/sheets/sheetview.rs
+  s_6c739e7099a8fd::t_d279886b831d2a 10,33,36,123-126,128,138-145,188-202,206-225,258-261,416-426,488,547,551,555-556,558-596,601-608,611-612,616-617,623,625,628-633,636,638-649,652-655,662-666,672,693-696,707-722,724,726-727,737,741,743,745,758-761,764-769,771-796,800,808-810,812,814,818,1043-1045,1048,1075,1119,1121,1123-1131,1135-1136,1141,1150,1153,1155,1157,1199-1200,1237-1239,1250-1253,1331,1333-1334,1336-1337,1339,1345,1354,1574,1577-1587,1589,1689-1691,1781,1796,1875,1910,1924,2346-2462,2543-2618
+extensions/builtin/sim/androidgrpc.rs
+  s_6c739e7099a8fd::t_14976481d198ad 8-9,12,19,24,30-32,81-94,97-121,123-135,139-277,282-301,359-430,453,462-519
+extensions/builtin/sim/main.rs
+  s_6c739e7099a8fd::t_ec36b90becee19 1-5
+extensions/builtin/sim/simulator.rs
+  s_6c739e7099a8fd::t_ec36153f633d0a 33,35,1100,1105,1352,1498
+extensions/builtin/sponsors/command.rs
+  s_6c739e7099a8fd::t_830f4b2c149f05 1-47
+extensions/builtin/sponsors/main.rs
+  s_6c739e7099a8fd::t_c49f3f6672cc08 1-5
+extensions/builtin/sqlite/dbview.rs
+  s_6c739e7099a8fd::t_4d946965d293f4 615-622,624-643,647-653,1003-1006,1361-1417,1434,1436
+extensions/builtin/sqlite/main.rs
+  s_6c739e7099a8fd::t_951d1c24dceb5c 1-5
+extensions/builtin/translate/translate.rs
+  s_6c739e7099a8fd::t_b261baeb0b9b73 57-71,84-86,90-142,151,193,208,224,252-254,309-325,362-374,407-409,1514,1528,1530,1564,1574-1638,1650-1659,1696,1724-1732,1792,1916-1933,1960,1962,1964,1970
+extensions/builtin/web/article.rs
+  s_6c739e7099a8fd::t_4a8d00c98a34b8 5,190-218,220-271,273,276-279,281-291,294,297-319,321-324
+extensions/community/clock/clock.py
+  s_6c739e7099a8fd::t_28ae93aceb4f00 1-55
+extensions/community/clock/extension.toml
+  s_6c739e7099a8fd::t_7a922b47568fb9 1-22
+extensions/community/clock/listing.toml
+  s_6c739e7099a8fd::t_861712a264bbb2 1-3
+extensions/community/ytdl/extension.toml
+  s_6c739e7099a8fd::t_aacc322f6b4f87 1-42
+extensions/community/ytdl/listing.toml
+  s_6c739e7099a8fd::t_444f738f1a78b1 1-3
+extensions/community/ytdl/ytdl.py
+  s_6c739e7099a8fd::t_04e37eedc4ced2 1-249
+lua/leaf/init.lua
+  s_6c739e7099a8fd::t_d3c97f2ca1a70a 40,43-46,48-57,61,64-80,88-137,142,220,240,256-260,401-443,446,463,487,574-577,579,603,605-606,625,628-743,768-791,793,797,803,805-816,820,832,834,841,843,850,852,863,865,881,883,901,903,928,930,953,971-972,979,988-992,1000,1002-1003,1021,1030,1042,1058,1078,1092,1101-1105,1113
+package.nix
+  s_6c739e7099a8fd::t_ead93bc452dddb 22
+site/public/art/icons.svg
+  s_6c739e7099a8fd::t_341bf1226e4864 1-28
+site/public/community.js
+  s_6c739e7099a8fd::t_50526f1f613be1 1-165
+site/public/demo.css
+  s_6c739e7099a8fd::t_6b2fa4a36a5ac6 1-98
+site/public/demo.js
+  s_6c739e7099a8fd::t_4994262578498a 1-116
+site/public/discord.html
+  s_6c739e7099a8fd::t_77c61a2fdbc093 6,11,15-17,19,22-27,31-35
+site/public/docs.html
+  s_6c739e7099a8fd::t_e1f547da51195e 1-132
+site/public/docs/browser.html
+  s_6c739e7099a8fd::t_ccff118f47bfdc 1-87
+site/public/docs/configuration.html
+  s_6c739e7099a8fd::t_4aba37d10f78d0 1-109
+site/public/docs/data.html
+  s_6c739e7099a8fd::t_7dd112c7d533a2 1-100
+site/public/docs/design.html
+  s_6c739e7099a8fd::t_922b36dcbf60b0 1-90
+site/public/docs/diffs.html
+  s_6c739e7099a8fd::t_ff2eb102ce428d 1-99
+site/public/docs/extensions.html
+  s_6c739e7099a8fd::t_bd03a88b76d885 1-124
+site/public/docs/git-workspace.html
+  s_6c739e7099a8fd::t_95dfb541e38349 1-95
+site/public/docs/install.html
+  s_6c739e7099a8fd::t_0def92154306a0 1-92
+site/public/docs/lookup.html
+  s_6c739e7099a8fd::t_1f69e8a5617309 1-93
+site/public/docs/media.html
+  s_6c739e7099a8fd::t_1cff5badc36de2 1-93
+site/public/docs/pull-requests.html
+  s_6c739e7099a8fd::t_41a9eb53eadc87 1-90
+site/public/docs/rex.html
+  s_6c739e7099a8fd::t_fd875be7b4c56c 1-91
+site/public/docs/simulators.html
+  s_6c739e7099a8fd::t_dff734a3722baa 1-99
+site/public/docs/write-an-extension.html
+  s_6c739e7099a8fd::t_a891a0b46e8f78 1-114
+site/public/favicon.svg
+  s_6c739e7099a8fd::t_768faf3201674e 1-9
+site/public/fonts/OFL.txt
+  s_6c739e7099a8fd::t_a9fcfae61e0143 1-93
+site/public/fonts/allo-OFL.txt
+  s_6c739e7099a8fd::t_b3bbd793012283 1-93
+site/public/fonts/ibmplexmono-OFL.txt
+  s_6c739e7099a8fd::t_f534a08f3a879b 1-93
+site/public/guide.css
+  s_6c739e7099a8fd::t_591d4a68e18bb7 1-46,48-58
+site/public/guide.js
+  s_6c739e7099a8fd::t_e13a2c14085a64 1-72
+site/public/home.js
+  s_6c739e7099a8fd::t_bf057f834f1767 1-249
+site/public/index.html
+  s_6c739e7099a8fd::t_72526fa387de48 6-7,13-19,39,41,46-50,59-69,72-93,95-112,114-118,121-151,153,155-173,176-327,330-344,346-368,371-375,377-381,383-404,406-413,415-434,436-439,441-448,450-464,466-471,473-474
+site/public/install.ps1
+  s_6c739e7099a8fd::t_7282928975d879 9,11-13,24,29-35,38,52,56,62,66-92,94-118,121,128,134,139,145,149-165,168
+site/public/install.sh
+  s_6c739e7099a8fd::t_5a1fc2398f85e1 9,11-12,20,69,74,79,82,97,116-121,134,142,146,156-180,182-183,186-213,221-223,235-241
+site/public/review-coding-agent-plans.html
+  s_6c739e7099a8fd::t_98a1aa23c57671 6-7,11-14,17,19-20,25,27,31-39,41-43,45-96
+site/public/site.css
+  s_6c739e7099a8fd::t_34acab3f493ec1 1-564
+site/public/sitemap.xml
+  s_6c739e7099a8fd::t_df01f03dac7e5c 4-18
+site/public/sponsor.css
+  s_6c739e7099a8fd::t_175ee5e8ccf021 1-89
+site/public/sponsor.html
+  s_6c739e7099a8fd::t_524479f6b6fda5 15-17,22-30,34-41,43-66,71,102,118,139,175-178,181-183,203,210
+site/public/terminal-document-reader.html
+  s_6c739e7099a8fd::t_b438cdb8a18047 6-7,11-14,17,19-20,25,27,31-39,41-43,45-75,78-96,98-99
+site/test_site.py
+  s_6c739e7099a8fd::t_7d87dc682dcf08 1-304
+skills/leaf-config/SKILL.md
+  s_6c739e7099a8fd::t_36be04a15aa09a 15,21-35,44-45,50,70
+skills/leaf-extensions/SKILL.md
+  s_6c739e7099a8fd::t_8b9bbc08f3c895 1-136
+skills/leaf/SKILL.md
+  s_6c739e7099a8fd::t_4ed0800effe3cb 15-16,20,28-39,48-49,51,59,65-68,154-155,159
+src/app.rs
+  s_6c739e7099a8fd::t_77fd6fba5b7d72 1-1613
+src/config.rs
+  s_6c739e7099a8fd::t_2cf38e80670ba8 12,14,57,62,68,83-130,271-292,375,408-440,444-451,470-471,496,507-510,526-533,541-549,559-565,568,570-572,574-587,589,592,594,597-619,623-646,659-666,668,673,675-677,681-791,821-1000,1055-1063,1065-1066,1068-1070,1091,1119-1128,1309-1319,1339-1376
+src/core.rs
+  s_6c739e7099a8fd::t_de53cce8844840 1-5
+src/doc.rs
+  s_6c739e7099a8fd::t_a2ff19b3d0dce3 17-41,60-61,114,118-121,206-212,329-345,428-441,444-447
+src/extcatalog.rs
+  s_6c739e7099a8fd::t_dcc5d9e91f568d 1-551
+src/extension.rs
+  s_6c739e7099a8fd::t_8ea40d8ea167c2 1-797
+src/extension/picker.rs
+  s_6c739e7099a8fd::t_d60f3b7838a024 1-357
+src/extmanifest.rs
+  s_6c739e7099a8fd::t_e431679dcce2cc 1-623
+src/extstore.rs
+  s_6c739e7099a8fd::t_4bd6db9d065d8c 1-2267
+src/extview.rs
+  s_6c739e7099a8fd::t_959f551ca3337e 1-804
+src/find.rs
+  s_6c739e7099a8fd::t_d6216bc34fbed7 48-65,144-166
+src/helper.rs
+  s_6c739e7099a8fd::t_d7cb6ff1308b36 7,13,17-30,45,51,64,159-175
+src/home.rs
+  s_6c739e7099a8fd::t_b7f4f0e6d38766 21,35,85-88,93-94,97,99-108,355-386
+src/host.rs
+  s_6c739e7099a8fd::t_3a747dcc00ba9f 178-185,187-188,195,216
+src/keyboard.rs
+  s_6c739e7099a8fd::t_e413ffbd86efb2 1-94
+src/keymap.rs
+  s_6c739e7099a8fd::t_855ddeb58e6471 166-170
+src/lib.rs
+  s_6c739e7099a8fd::t_872603360e4699 1-92
+src/linediff.rs
+  s_6c739e7099a8fd::t_42d03ae8509c99 168-173,181
+src/links.rs
+  s_6c739e7099a8fd::t_850bb7acbab9ef 70,73-75,216,306,411
+src/look.rs
+  s_6c739e7099a8fd::t_6b000610b4aa0e 5,16,36,43-53,86,166-181
+src/main.rs
+  s_6c739e7099a8fd::t_f3b739ba57a51b 1,3-4
+src/margin.rs
+  s_6c739e7099a8fd::t_4823c05846e823 138,462
+src/memory.rs
+  s_6c739e7099a8fd::t_4b8c4f2add4dca 1
+src/mermaid.rs
+  s_6c739e7099a8fd::t_15ef3ad178714a 7,13,19,27,66-103,117-118,125-132,145,157,162,268-272,276-277,286,296-309
+src/mono.rs
+  s_6c739e7099a8fd::t_2ca70d28776baf 21-26,28,30,57-67
+src/native.rs
+  s_6c739e7099a8fd::t_bd35ddb7264e69 1-214
+src/news.rs
+  s_6c739e7099a8fd::t_0c5e3b3bc9daab 36-37
+src/outline.rs
+  s_6c739e7099a8fd::t_98d30aa94b6797 6,12,41,49,166-170,407-408,495-496,498,519-526,538-539,548-551,570-630,696-698,700,845,865-1060,1093,1098,1106,1109,1127,1153,1177,1186,1216,1233,1252,1255-1257,1261-1265,1301,1303,1305,1308,1331,1333,1350-1351,1355,1395,1412,1415,1417,1419-1424,1426,1428,1430-1468,1479,1481,1486,1490,1493,1496-1497,1500-1505,1513-1514,1517,1520,1522,1524,1527,1551
+src/palette.rs
+  s_6c739e7099a8fd::t_c3adce2f3375a9 68,81-83
+src/picker.rs
+  s_6c739e7099a8fd::t_96e8245fbb29d6 17-18,36-47,54-56,104-112,123,126-132,146-167,170,173,178-193,198,208-217,231-237,245,253,268,272,279,381-407,413,416,430-433
+src/place.rs
+  s_6c739e7099a8fd::t_8ff5315617f998 92
+src/plugin.rs
+  s_6c739e7099a8fd::t_243c4933392a0b 5,26-27,40-44,46,81-84,115-117,125-126,130-131,133-134,140-141,143-144,151,208,210,214,245-248,252,257,262,265,273,277,286-330,333-352,417,453,461-533,536,546-550,558,565-568,574-593
+src/popover.rs
+  s_6c739e7099a8fd::t_c22a2289ffd8f9 5,14,36-37,51,78,88,106,125,127,249-250,255-260,263,265-275,278-279,281-286,288-289,292-293,295-298,300-303,306-307,309
+src/prmedia.rs
+  s_6c739e7099a8fd::t_2848cf90edba00 16,504,509-514,524-543,619-642,752,761,897,1114,1123,1140,1145,1187
+src/progress.rs
+  s_6c739e7099a8fd::t_75d5c1986aa7c6 125,152-153,161-162,188-189,396-397
+src/remote.rs
+  s_6c739e7099a8fd::t_9f7a34d17bf172 89,275-277,282-286,318-320
+src/render.rs
+  s_6c739e7099a8fd::t_059a2fa5c83e22 149,272,379,383,389-400,513-518,524,668,701-707,724,808-816,863,933,989,1022-1037,1065,1139-1168,1524-1533,1536,1538-1553,1555,1560-1584,1586,1839-1846,1851,1853-1858,1860,1957,1989-1995,1998,2009,2036,2049-2051,2053,2067-2068,2195,2460-2505,2587-2609
+src/resume.rs
+  s_6c739e7099a8fd::t_b4b8fb173abba6 1-488
+src/review.rs
+  s_6c739e7099a8fd::t_10b1c3982aeaa8 114
+src/rexenv.rs
+  s_6c739e7099a8fd::t_55b35235302aef 1-169
+src/scale.rs
+  s_6c739e7099a8fd::t_ca3b643e19276c 1-111
+src/skills.rs
+  s_6c739e7099a8fd::t_60af8b8ba95617 17,42-45,221,280-290
+src/stroke.rs
+  s_6c739e7099a8fd::t_5104c57903153b 314,523
+src/syntax.rs
+  s_6c739e7099a8fd::t_1698e360f65431 9,39-41,45,406,408-429,431-432,435-440,442-444,446,449-452,454-465,468,905-941
+src/tempo.rs
+  s_6c739e7099a8fd::t_962f2665fbad1b 35-36,74-75,140-141,153-160,162,164-165,168,170,180-181,191-192,349-361
+src/terminalquery.rs
+  s_6c739e7099a8fd::t_d6225f6d0e2107 1-113
+src/textbox.rs
+  s_6c739e7099a8fd::t_09b64ce9d2652f 2-12,15-19,31,35-53,63,67-76,79-80,83,88-112,120-186,188-191,195,217-222,234-240,243-322,337-416,421,448-533,574-667,675-765
+src/theme.rs
+  s_6c739e7099a8fd::t_14413dff1bb655 23,26-59,61-63,65-67,102-121
+src/typeset.rs
+  s_6c739e7099a8fd::t_c0bd4feb93d506 603,614,731-740
+src/upgrade.rs
+  s_6c739e7099a8fd::t_cafc655ee5f4ea 3-4,23,88,119-120,199-201,229,317,353-377,379,382,386,389-398,405,414-415,421-444,446,479-537
+src/usage.rs
+  s_6c739e7099a8fd::t_cbdaff20911afa 6,130,134-135,139,141-144,147,151-152,159-160,223-236
+tests/docs.rs
+  s_6c739e7099a8fd::t_ead85ce6e82cb5 1-177
+tests/git_command.rs
+  s_6c739e7099a8fd::t_a16cad7d88d601 1-123
+tests/reader_config.rs
+  s_6c739e7099a8fd::t_410c447f12d1ed 77-108
+tests/rex_bootstrap.sh
+  s_6c739e7099a8fd::t_7154736c767162 1-58
+tests/rex_docs_palette.lua
+  s_6c739e7099a8fd::t_c2d0e39f36677f 1-76
+vendor/highlights/SOURCE
+  s_6c739e7099a8fd::t_8c1dba8d22ee78 4-11
+vendor/highlights/highlights.rs
+  s_6c739e7099a8fd::t_d136602d91ff49 1-34268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1f8011963d4055d9430ada743419f9ff613d484",
+  "prompts": {},
+  "sessions": {
+    "s_69e4ab91cf70d4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25295-0593-7470-b711-4bf8a0895b09",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Roshan Bhatia <rshnbhatia@gmail.com>"
+    },
+    "s_6c739e7099a8fd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a251b6-2953-74b0-b343-a3b21a43d048",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Roshan Bhatia <rshnbhatia@gmail.com>"
+    }
+  }
+}
